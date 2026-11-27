@@ -81,6 +81,26 @@ python3 -B application/native/humanoid_unitree_g1/tests/policies/test_runtime.py
 `velocity` 步骤把速度交给规划器。第二条命令在规划器运行时切换模式，交接前规划器先收步
 并交还参考；回到 SONIC 运控后规划器重新加载。
 
+带灵巧手的场景、厨房场景，以及用回放的动作段走通 相机流 → 大脑进程 → 规划器 → 跟踪策略：
+
+```bash
+python3 -B application/native/humanoid_unitree_g1/tests/policies/test_runtime.py --scene dex3 --initial sonic_v1_1 --no-lock-memory --policies idle wait:10
+python3 -B application/native/humanoid_unitree_g1/tests/policies/test_runtime.py --scene kitchen --initial sonic_v1_1 --no-lock-memory --vla-replay chunks.npz --policies idle planner:gr00t wait:8 planner_stop idle
+```
+
+`--scene` 选择 `stairs`、`office`、`dex3` 或 `kitchen`，不指定时使用机型配置的场景；厨房场景
+需先按[视觉任务说明](../../docs/vision_task.md)生成。`--vla-replay <文件>` 在仿真启动后运行
+`run_vla_g1.sh --replay`，按文件里的动作段发布，`--vla-replay-latency <毫秒>` 给出每段的耗时
+（默认 400）；相机流、状态和动作段使用测试副本里的独立端口，日志在输出目录的 `vla.log`。
+回放文件里的动作段用完后大脑进程退出，规划器随后因等不到新的一段进入失败状态并回到待命，
+所以 `planner_stop` 要排在动作段用完之前。厨房场景的任务判定记录在 driver 日志的
+`sim_scene_task.csv`，手指的位置和目标记录在 control 日志的 `control_aux_joint.csv`。
+
+SONIC v1.1 的 decoder 约 150 MB（SONIC 运控的约 41 MB），开发机上每步推理约 8 ms。机器同时有
+其他负载时推理会超过 `rl_safety.inference_deadline_s`（20 ms），连续超时后报
+`policy/command_timeout` 并进入 SAFETY。遇到这类失败先看
+`control_inference_progress_sonic_v1_1.csv` 里的推理耗时，机器空闲后重跑。
+
 `velocity:vx,vy,wz,秒数` 持续发送速度，检查实际位移或转角方向，然后归零并观察 3 秒。
 `MOTION` 行给出机器人实际运动。`simulation_state.csv` 记录位置、姿态、速度和交互阶段。
 LocoMode 在 0.2 m/s 前进指令下可能仅调整平衡姿态，0.3 m/s 可用于检查起步。

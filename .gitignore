@@ -37,3 +37,7 @@ __pycache__/
 /resources/arm_interactions/*.npz
 /resources/arm_interactions/manifest.json
 /resources/arm_interactions/**/*.yaml
+
+# Scenes exported from LocoManiLab by scripts/export_kitchen_scene.py.
+/resources/scenes/
+/resources/xml/scene_kitchen.xml

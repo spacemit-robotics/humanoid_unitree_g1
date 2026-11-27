@@ -44,3 +44,8 @@ This product contains portions of the following third-party software:
 
 10. InstinctMJ (https://github.com/project-instinct/InstinctMJ)
    G1 perceptive motion-tracking policy and paired motion and terrain data.
+
+11. LocoManiLab (https://github.com/LocoManiLab/LocoManiLab) and its humanoid_benchmark
+   (https://github.com/LocoManiLab/humanoid_benchmark)
+   Copyright (c) 2026 Gamma Robotics; Copyright (c) 2026 the RoboCasa Team.
+   Licensed under the MIT License.

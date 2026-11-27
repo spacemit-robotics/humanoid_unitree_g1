@@ -48,12 +48,16 @@ class AudioAssetsTest(unittest.TestCase):
         for silent in ("state.HOME", "state.ZERO", "state.RL", "state.SAFETY"):
             self.assertNotIn(silent, clips)
         catalog = machine["rl_policy"]["onnx_infer"]
-        # The launcher does not start operator_audio in simulation.
-        silent_policies = {"watch_your_step", "parkour"}
-        for name in silent_policies:
-            self.assertEqual(catalog["policies"][name]["enabled_in"], ["sim"])
-        self.assertEqual({key.removeprefix("policy.") for key in clips if key.startswith("policy.")},
-                         set(catalog["policy_names"]) - silent_policies)
+        # Every mode and planner available on the robot has a prompt. One that only runs in
+        # simulation may go without: the simulation launcher is silent.
+        def on_robot(entry):
+            return "real" in entry.get("enabled_in", ["sim", "real"])
+
+        def check(prefix, entries):
+            announced = {key.removeprefix(prefix) for key in clips if key.startswith(prefix)}
+            self.assertLessEqual(announced, set(entries))
+            self.assertLessEqual({name for name, entry in entries.items() if on_robot(entry)}, announced)
+        check("policy.", {name: catalog["policies"][name] for name in catalog["policy_names"]})
         self.assertEqual(clips["policy.hiking"], "hiking_mode.wav")
         self.assertEqual(clips["policy.bfm_zero"], "bfm_zero_mode.wav")
         rgbd = yaml.safe_load((PACKAGE / "config/g1_rgbd.yaml").read_text())
@@ -68,8 +72,7 @@ class AudioAssetsTest(unittest.TestCase):
         self.assertFalse(any(key.startswith("action.") for key in rgbd["audio_prompts"]["clips"]))
         self.assertNotIn("policy.protomotions", clips)
         self.assertEqual(clips["policy.stand"], "locomotion_mode.wav")
-        self.assertEqual({key.removeprefix("planner.") for key in clips if key.startswith("planner.")},
-                         set(machine["motion_planners"]))
+        check("planner.", machine["motion_planners"])
         self.assertEqual(clips["planner.sonic_planner"], "sonic_planner_mode.wav")
         self.assertEqual(clips["fault"], "fault.wav")
         self.assertEqual(config["fault_repeat_interval_s"], 15.0)

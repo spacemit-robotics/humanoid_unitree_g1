@@ -71,6 +71,26 @@ robot_base:
                       0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, # 左臂
                       0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0] # 右臂
 
+  # Dex3-1 灵巧手：左、右各 7 个关节，按电机顺序排列。场景模型带同名执行器时生效
+  # （scene_dex3.xml、scene_kitchen.xml）；不带手的场景和实机后端不使用。
+  auxiliary_joints:
+    names: [left_hand_thumb_0_joint, left_hand_thumb_1_joint, left_hand_thumb_2_joint,
+            left_hand_index_0_joint, left_hand_index_1_joint,
+            left_hand_middle_0_joint, left_hand_middle_1_joint,
+            right_hand_thumb_0_joint, right_hand_thumb_1_joint, right_hand_thumb_2_joint,
+            right_hand_index_0_joint, right_hand_index_1_joint,
+            right_hand_middle_0_joint, right_hand_middle_1_joint]
+    kp: [8.0, 8.0, 8.0, 8.0, 8.0, 8.0, 8.0,
+         8.0, 8.0, 8.0, 8.0, 8.0, 8.0, 8.0]
+    kd: [0.3, 0.3, 0.3, 0.3, 0.3, 0.3, 0.3,
+         0.3, 0.3, 0.3, 0.3, 0.3, 0.3, 0.3]
+    default_pos: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+                  0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    lower: [-1.0472, -0.724312, 0.0, -1.5708, -1.74533, -1.5708, -1.74533,
+            -1.0472, -1.0472, -1.74533, 0.0, 0.0, 0.0, 0.0]
+    upper: [1.0472, 1.0472, 1.74533, 0.0, 0.0, 0.0, 0.0,
+            1.0472, 0.724312, 0.0, 1.5708, 1.74533, 1.5708, 1.74533]
+
 # Same runtime configuration for simulation and hardware.
 # run_driver_g1.sh --sim selects MuJoCo; hardware starts in POWER_OFF.
 driver:
@@ -338,6 +358,21 @@ simulation:
     scene_files: [scene.xml, scene_hiking_stairs.xml, scene_office.xml, scene_rgbd.xml, scene_stairs.xml, scene_parkour.xml]
     sim_dt: 0.001               # 仿真时间步长（秒）
     viewer: true
+    # 场景专用参数。厨房场景约 3000 个 geom，1 ms 步长在开发机上达不到实时，
+    # 改用 2 ms（与控制周期相同）。
+    scenes:
+      scene_kitchen.xml:
+        sim_dt: 0.002
+
+    # 头部相机的 RGB 相机流，vla_runtime 订阅；有订阅端且场景带 head_camera 时才渲染。
+    cameras:
+      - name: ego_view
+        camera: head_camera
+        endpoint: "tcp://*:5565"
+        width: 320
+        height: 240
+        fps: 20
+        geom_groups: [1, 2]     # 只画外观 geom，不画碰撞体
 
     depth:
       fps: 30.0               # 与实机深度采集频率对齐，RL 仍为 50 Hz
@@ -471,6 +506,55 @@ motion_planners:
     allowed_pred_num_tokens: [0, 0, 0, 1, 1, 1, 0, 0, 0, 0, 0]
     runtime: {provider: spacemit, threads: 4, affinity: "8;10;12;14", ort_spinning: false}
 
+  # GR00T N1.7 在 vla_runtime 进程里按头部相机图像和任务指令推理，输出 SONIC v1.1 的隐变量
+  # 和灵巧手关节目标；本规划器把机器人状态发给它，把收到的动作段交给 sonic_v1_1 跟踪。
+  gr00t:
+    display_name: GR00T 视觉任务
+    type: latent_stream
+    category: realtime
+    enabled_in: [sim]
+    state_endpoint: "tcp://*:5572"            # 机器人状态和任务指令（绑定）
+    action_endpoint: "tcp://127.0.0.1:5573"   # vla_runtime 的动作段地址；跨机时改成对端 IP
+    max_latency: 1.0
+    first_chunk_timeout: 10
+    hold_timeout: 0.5
+    command:
+      presets:
+        - {key: open_fridge, display_name: 打开冰箱门, instruction: "open the fridge door in front of you"}
+
+# ============================================================
+# 大脑进程 vla_runtime（GR00T N1.7 + SONIC v1.1 隐变量接口）
+# ============================================================
+vla_runtime:
+  camera:
+    endpoint: "tcp://127.0.0.1:5565"       # driver 的 ego_view 相机流；跨机时改成对端 IP
+    model_input: ego_view
+  state_endpoint: "tcp://127.0.0.1:5572"   # gr00t 规划器的状态地址；跨机时改成对端 IP
+  action_endpoint: "tcp://*:5573"
+  request_gap: 0.2
+  pair_tolerance: 0.05
+  state_timeout: 1.0
+  model:
+    backend: gr00t_n17
+    assets: policy/gr00t_n17/model
+    auxiliary: policy/gr00t_n17/auxiliary
+  # 模型的状态分组；序号取 robot_base.joint_names 和 auxiliary_joints.names。
+  state:
+    - {name: left_leg, source: joint_pos, indices: [0, 1, 2, 3, 4, 5]}
+    - {name: right_leg, source: joint_pos, indices: [6, 7, 8, 9, 10, 11]}
+    - {name: waist, source: joint_pos, indices: [12, 13, 14]}
+    - {name: left_arm, source: joint_pos, indices: [15, 16, 17, 18, 19, 20, 21]}
+    - {name: right_arm, source: joint_pos, indices: [22, 23, 24, 25, 26, 27, 28]}
+    - {name: left_hand, source: aux_joint_pos, indices: [0, 1, 2, 3, 4, 5, 6]}
+    - {name: right_hand, source: aux_joint_pos, indices: [7, 8, 9, 10, 11, 12, 13]}
+    - {name: projected_gravity, source: projected_gravity}
+  action:
+    fps: 50
+    latent: {field: motion_token, space: sonic_v1_1}
+    auxiliary:
+      - {field: left_hand_joints, joints: [0, 1, 2, 3, 4, 5, 6]}
+      - {field: right_hand_joints, joints: [7, 8, 9, 10, 11, 12, 13]}
+
 # ============================================================
 # RL Policy 模块参数
 # ============================================================
@@ -571,6 +655,14 @@ sonic_actions:
     disco_finger_hips: {display_name: 迪斯科摇摆, file: policy/sonic/references/disco_finger_hips, motion_fps: 50, loop: false}
     retro_twist_step: {display_name: 复古扭步, file: policy/sonic/references/retro_twist_step, motion_fps: 50, loop: false}
 
+# SONIC v1.1 动作目录：只登记待命参考，任务动作由 gr00t 规划器给出。
+sonic_v1_1_actions:
+  default_action: standing
+  transition_duration: 0.5
+  action_names: [standing]
+  actions:
+    standing: {display_name: 平稳站立, file: policy/sonic/standing, motion_fps: 50, loop: false}
+
 # SuperMimic 动作目录：supermimic_mode 进入后保持 sm_standby，动作首尾回到同一待命姿态。
 supermimic_actions:
   default_action: sm_standby
@@ -616,7 +708,7 @@ rl_policy:
 
   onnx_infer:
     # Each entry retains its own observation/action contract and controller gains.
-    policy_names: [stand, walk_mjlab, walk_rlgym, dance_mode, sonic, supermimic_mode, hiking, watch_your_step, bfm_zero, parkour]
+    policy_names: [stand, walk_mjlab, walk_rlgym, dance_mode, sonic, supermimic_mode, hiking, watch_your_step, bfm_zero, parkour, sonic_v1_1]
     default_policy: stand
 
     policies:
@@ -1401,13 +1493,13 @@ rl_policy:
         target_position_lower: *joint_lower
         target_position_upper: *joint_upper
         target_limit_margin: 0.0
-        model_io:
+        model_io: &sonic_model_io
           inputs:
             - {name: obs_dict, source: observation}
           outputs:
             - {name: action, target: action}
         # ONNX action[i]（IsaacLab 顺序）-> URDF joint[action_joint_index[i]]。
-        action_joint_index: [0, 6, 12,
+        action_joint_index: &sonic_action_joint_index [0, 6, 12,
                              1, 7, 13,
                              2, 8, 14,
                              3, 9, 15, 22,
@@ -1415,7 +1507,7 @@ rl_policy:
                              5, 11, 17, 24,
                              18, 25, 19, 26,
                              20, 27, 21, 28]
-        action_scale: [0.350661, 0.350661, 0.547546,
+        action_scale: &sonic_action_scale [0.350661, 0.350661, 0.547546,
                        0.350661, 0.350661, 0.438577,
                        0.547546, 0.547546, 0.438577,
                        0.350661, 0.350661, 0.438577, 0.438577,
@@ -1425,7 +1517,7 @@ rl_policy:
                        0.074501, 0.074501, 0.074501, 0.074501]
         action_blend_ratio: 1.0
         infer_decimation: 1
-        rl_default_pos: [-0.312, 0.0, 0.0, 0.669, -0.363, 0.0,
+        rl_default_pos: &sonic_default_pos [-0.312, 0.0, 0.0, 0.669, -0.363, 0.0,
                          -0.312, 0.0, 0.0, 0.669, -0.363, 0.0,
                           0.0,   0.0, 0.0,
                           0.2,   0.2, 0.0, 0.6,  0.0, 0.0, 0.0,
@@ -1435,17 +1527,17 @@ rl_policy:
                            0.0, 0.0, 0.0,
                            0.2, 0.2, 0.0, 0.6, 0.0, 0.0, 0.0,
                            0.2, -0.2, 0.0, 0.6, 0.0, 0.0, 0.0]
-        kp: [99.098, 99.098, 40.179, 99.098, 28.501, 28.501,
+        kp: &sonic_kp [99.098, 99.098, 40.179, 99.098, 28.501, 28.501,
              99.098, 99.098, 40.179, 99.098, 28.501, 28.501,
              40.179, 28.501, 28.501,
              14.251, 14.251, 14.251, 14.251, 14.251, 16.778, 16.778,
              14.251, 14.251, 14.251, 14.251, 14.251, 16.778, 16.778]
-        kd: [6.309, 6.309, 2.558, 6.309, 1.814, 1.814,
+        kd: &sonic_kd [6.309, 6.309, 2.558, 6.309, 1.814, 1.814,
              6.309, 6.309, 2.558, 6.309, 1.814, 1.814,
              2.558, 1.814, 1.814,
              0.907, 0.907, 0.907, 0.907, 0.907, 1.068, 1.068,
              0.907, 0.907, 0.907, 0.907, 0.907, 1.068, 1.068]
-        observation:
+        observation: &sonic_observation
           segment_0_terms: [sonic_latent]
           segment_1_terms: [ang_vel, dof_pos, dof_vel, last_action, gravity]
           segment_1_mode: flat_history
@@ -1468,6 +1560,51 @@ rl_policy:
           catalog: sonic_actions
           planners: [sonic_planner, bfm_stick]
           reference_file: "policy/sonic/references/standing"
+          motion_fps: 50
+          future_frames: 10
+          future_step: 5
+        max_roll: 2.0
+        max_pitch: 2.0
+
+      # GEAR-SONIC v1.1（LocoManiLab 发布的 encoder / decoder）。decoder 的观测、动作和增益与
+      # sonic 相同；encoder 输入按 v1_1 排布，隐变量与 sonic 不通用。gr00t 规划器运行时
+      # 直接跟随它发布的隐变量段，灵巧手目标随隐变量段下发。
+      sonic_v1_1:
+        display_name: SONIC v1.1 运控
+        enabled_in: [sim]
+        runtime: *g1_cpu_runtime
+        switch_group: full_body
+        policy_switch: {transition_duration: 0.5}
+        command:
+          init: [0, 0, 0]
+          limits: {max_vx: 0, max_vy: 0, max_wz: 0}
+        model_path: "policy/sonic_v1_1/model_decoder.onnx"
+        custom_array_dims: {sonic_latent: 64}
+        target_position_lower: *joint_lower
+        target_position_upper: *joint_upper
+        target_limit_margin: 0.0
+        model_io: *sonic_model_io
+        action_joint_index: *sonic_action_joint_index
+        action_scale: *sonic_action_scale
+        action_blend_ratio: 1.0
+        infer_decimation: 1
+        rl_default_pos: *sonic_default_pos
+        zero_target_pos: *sonic_default_pos
+        kp: *sonic_kp
+        kd: *sonic_kd
+        observation: *sonic_observation
+        policy_adapter:
+          type: sonic
+          encoder:
+            model_path: policy/sonic_v1_1/model_encoder.onnx
+            observation_term: sonic_latent
+            latent_dim: 64
+            layout: v1_1
+            latent_space: sonic_v1_1
+            runtime: *g1_cpu_runtime
+          catalog: sonic_v1_1_actions
+          planners: [gr00t]
+          reference_file: "policy/sonic/standing"
           motion_fps: 50
           future_frames: 10
           future_step: 5

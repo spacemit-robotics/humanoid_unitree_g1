@@ -1,0 +1,100 @@
+# 视觉任务（GR00T + SONIC v1.1）
+
+仿真中的大小脑链路：大脑进程 `vla_runtime` 运行 GR00T N1.7，输入头部相机图像、本体状态和任务
+指令，输出 SONIC v1.1 解码器的隐变量和 Dex3-1 手指目标；control 里的“SONIC v1.1 运控”
+跟踪策略经规划器“GR00T 视觉任务”接收并执行。策略和规划器都配置为 `enabled_in: [sim]`。
+进程间的数据流和消息格式见 `humanoid_common` 的 README“大脑进程（vla_runtime）”。
+
+以下命令在 SDK 根目录执行。
+
+## 资源
+
+| 路径（相对机型目录） | 内容 |
+| --- | --- |
+| `policy/sonic_v1_1/model_encoder.onnx`、`model_decoder.onnx` | SONIC v1.1 编码器和解码器，取自 LocoManiLab 的 `external/g1_backend/checkpoints/sonic/v1_1/g1/` |
+| `policy/sonic/standing/` | 待命参考，与 SONIC 运控共用 |
+| `policy/gr00t_n17/model/`、`policy/gr00t_n17/auxiliary/` | GR00T N1.7 的模型目录和辅助权重目录，格式见 `components/model_zoo/vla/README.md` |
+
+SONIC v1.1 和 GR00T 的权重不在模型库中，`download_models_g1.sh` 不下载，需自行放到上述路径。
+
+## 场景
+
+`run_g1.sh` 和 `run_driver_g1.sh` 用选项选择场景，场景不改变所选模型：
+
+| 选项 | 场景文件 | 内容 |
+| --- | --- | --- |
+| `--dex3` | `resources/xml/scene_dex3.xml` | 平地；G1 带 Dex3-1 灵巧手和头部相机 |
+| `--kitchen` | `resources/xml/scene_kitchen.xml` | 厨房，任务为打开面前的冰箱门；机器人同上 |
+
+带手的机器人模型是 `resources/xml/g1_29dof_dex3_rev_1_0.xml`：身体 29 个关节与
+`g1_29dof_rev_1_0.xml` 相同，14 个手指关节在 `g1.yaml` 的 `robot_base.auxiliary_joints`
+中声明，每只手按 Dex3 电机顺序排列（thumb_0、thumb_1、thumb_2、index_0、index_1、
+middle_0、middle_1）。场景里没有手指执行器时这组配置不起作用。头部相机 `head_camera`
+固定在躯干上，经 `simulation.mujoco.cameras` 发布为相机流 `ego_view`（320×240，20 fps）。
+
+厨房场景由脚本从本地的 LocoManiLab 生成，生成的 XML 和资源（约 32 MB）不纳入 Git：
+
+```bash
+# python 取能运行 LocoManiLab 仿真的环境（带该检出配套的 mujoco、robosuite 和 robocasa）
+PYTHONNOUSERSITE=1 python -u application/native/humanoid_unitree_g1/scripts/export_kitchen_scene.py \
+  --locomanilab /path/to/LocoManiLab
+```
+
+脚本用 LocoManiLab 的仿真环境生成任务 `IThorKitchenOpenFridge` 的 13 号场景，写出
+`resources/xml/scene_kitchen.xml` 和 `resources/scenes/kitchen/`：
+
+- 场景坐标系取该任务重置后机器人所在的位置和朝向，机器人从原点面向 +X 出生；
+- 场景的碰撞 geom 放在分组 3，外观 geom 保持原分组，相机流只画分组 1 和 2；
+- 物体的初始位置写入关键帧 `scene_init`；
+- 任务的判定条件写入 `<custom>`：冰箱门开度不低于 0.5 并保持 1 s，初始开度 0.1。
+
+厨房场景约 3000 个 geom，`g1.yaml` 的 `simulation.mujoco.scenes` 为它把仿真步长设为 2 ms。
+生成的场景和资源来自 LocoManiLab 及其引用的 RoboCasa、AI2-THOR 资源，按各自许可使用。
+
+## 运行
+
+单机，使用回放的动作段（不加载 GR00T）：
+
+```bash
+run_g1.sh --sim --kitchen                                        # 终端 1
+run_vla_g1.sh --replay chunks.npz --replay-latency 400          # 终端 2
+```
+
+`--replay` 的文件格式见 `humanoid_common` 的 README：每个数组是一个输出字段，这里是
+`motion_token`（64 维）、`left_hand_joints`、`right_hand_joints`（各 7 维）。
+
+加载 GR00T 推理时去掉 `--replay` 选项：
+
+```bash
+run_vla_g1.sh
+```
+
+`components/model_zoo/vla` 的 GR00T 后端只在 K3 上运行，x86_64 上 `vla_runtime` 只支持
+`--replay`。PC 运行仿真、K3 运行 control、HMI 和大脑进程时，按 README 的跨机方式配置 UDP，
+并把 K3 上 `vla_runtime.camera.endpoint` 改为 PC 的地址；规划器与大脑进程在同一台机器上，
+`state_endpoint` 和 `action_endpoint` 不用改。
+
+操作步骤：
+
+1. `DAMP → 选择“SONIC v1.1 运控” → HOME → ZERO → RL`，机器人跟踪静态参考站立待命。
+2. TUI 按 `N` 打开规划器列表，选择“GR00T 视觉任务”并启动。TUI 的启动请求不带参数，规划器
+   使用 `command.presets` 的第一项（打开冰箱门）作为任务指令，在 `first_chunk_timeout`（10 s）
+   内收到第一段动作后进入运行。
+3. 按 `C` 停止规划器，机器人回到待命参考，手指回到 `default_pos`。
+
+最后一段动作播完后 0.5 s（`hold_timeout`）内没有新的一段，规划器进入失败状态并回到待命，
+RL 继续运行。
+
+SONIC v1.1 的 decoder 约 150 MB，x86_64 开发机上每步推理约 8 ms；机器有其他负载时推理超过
+20 ms 的期限，连续超时后报 `policy/command_timeout` 并进入 SAFETY。
+
+## 结果与日志
+
+| 文件 | 所在进程 | 内容 |
+| --- | --- | --- |
+| `sim_scene_task.csv`、`events.log` 中的 `[scene_task]` | driver | 冰箱门关节位置、开度、已保持时间和是否完成；完成时记录一行事件 |
+| `control_latent_stream.csv` | control | 每采用一段动作的观测时刻、到达延迟、推理耗时和行数 |
+| `control_aux_joint.csv` | control | 每个手指关节的位置、速度和目标位置 |
+| `vla_chunks.csv` | vla_runtime | 每发布一段的帧时间、配对的状态时间、推理耗时和步数 |
+
+自动化入口见 [策略仿真](../tests/policies/README.md) 的 `--scene` 和 `--vla-replay`。

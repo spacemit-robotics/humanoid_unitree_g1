@@ -16,6 +16,25 @@ import time
 import yaml
 
 
+def unused_ports(count):
+    """Pick unused TCP ports below the ephemeral range.
+
+    Their owners bind them seconds later; a port from the ephemeral range could be taken
+    by an outgoing connection in the meantime.
+    """
+    ports = []
+    candidate = os.getpid() % 10000
+    while len(ports) < count:
+        candidate = (candidate + 1) % 10000
+        with socket.socket() as probe:
+            try:
+                probe.bind(("127.0.0.1", 20000 + candidate))
+            except OSError:
+                continue
+        ports.append(20000 + candidate)
+    return ports
+
+
 def main(argv=None):
     """Generate a private simulation configuration and exercise the operator API."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -27,8 +46,16 @@ def main(argv=None):
     parser.add_argument("--idle-policy", help="Override action-mode standby policy in the test copy")
     parser.add_argument("--no-lock-memory", action="store_true",
                         help="Disable thread memory locking in the test copy (hosts with a low RLIMIT_MEMLOCK)")
+    parser.add_argument("--scene", choices=["stairs", "office", "dex3", "kitchen"],
+                        help="Simulation scene; defaults to the flat scene of the machine configuration")
+    parser.add_argument("--vla-replay", type=Path,
+                        help="Start vla_runtime replaying the action chunks of this NPZ file")
+    parser.add_argument("--vla-replay-latency", type=float, default=400.0,
+                        help="Inference time reported for every replayed chunk, in milliseconds")
     parser.add_argument("--policies", nargs="*", default=["stand", "walk_mjlab", "walk_rlgym", "walk_mjlab"])
     args = parser.parse_args(argv)
+    if args.vla_replay and not args.vla_replay.is_file():
+        parser.error("--vla-replay must name an existing NPZ file")
     machine = Path(__file__).resolve().parents[2]
     sdk = machine.parents[2]
     build = sdk / "output/build/g1_policy_tests"
@@ -99,27 +126,48 @@ def main(argv=None):
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
         config["operator_service"]["port"] = probe.getsockname()[1]
+    # Private camera, robot-state and action-chunk addresses for the brain process.
+    camera, state, action = (f"tcp://127.0.0.1:{port}" for port in unused_ports(3))
+    config["simulation"]["mujoco"]["cameras"][0]["endpoint"] = camera
+    config["motion_planners"]["gr00t"].update(state_endpoint=state, action_endpoint=action)
+    config["vla_runtime"]["camera"]["endpoint"] = camera
+    config["vla_runtime"].update(state_endpoint=state, action_endpoint=action)
     config_path = output / "sim.yaml"
     config_path.write_text(yaml.safe_dump(config, sort_keys=False))
     connection = output / "state/humanoid-operator/g1/connection.json"
     environment = dict(os.environ, SDK_ROOT=str(sdk), G1_CONFIG=str(config_path),
                        XDG_STATE_HOME=str(output / "state"))
     print(f"Simulation logs: {output}", flush=True)
-    with (output / "launcher.log").open("wb") as log:
+    launcher = [str(sdk / "output/staging/bin/run_g1.sh"), "--sim", "--no-tui"]
+    if args.scene:
+        launcher.append(f"--{args.scene}")
+    brain = None
+    with (output / "launcher.log").open("wb") as log, (output / "vla.log").open("wb") as brain_log:
         process = subprocess.Popen(  # noqa: S603
-            [str(sdk / "output/staging/bin/run_g1.sh"), "--sim", "--no-tui"],
-            env=environment, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+            launcher, env=environment, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
         try:
             deadline = time.monotonic() + 65
             while not connection.exists():
                 if process.poll() is not None or time.monotonic() >= deadline:
                     raise RuntimeError("Simulation did not start; inspect launcher.log")
                 time.sleep(0.1)
+            if args.vla_replay:
+                brain = subprocess.Popen(  # noqa: S603
+                    [str(sdk / "output/staging/bin/run_vla_g1.sh"), "--replay", str(args.vla_replay.resolve()),
+                     "--replay-latency", str(args.vla_replay_latency)],
+                    env=environment, stdout=brain_log, stderr=subprocess.STDOUT)
             subprocess.run(  # noqa: S603
                 [str(build / "test_switch_client"), str(config_path), str(connection), *args.policies],
                 env=environment, check=True,
                 timeout=60 + (config["hmi"]["request_timeout"] + 10) * len(args.policies) + extra_time)
         finally:
+            if brain and brain.poll() is None:
+                brain.send_signal(signal.SIGINT)
+                try:
+                    brain.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    brain.kill()
+                    brain.wait()
             if process.poll() is None:
                 process.send_signal(signal.SIGINT)
             try:

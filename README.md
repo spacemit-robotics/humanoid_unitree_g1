@@ -22,6 +22,7 @@ Unitree G1 人形机器人应用包，29 自由度（腿 12 + 腰 3 + 臂 14）�
 | 舞蹈运控 | `dance_mode` | 仅仿真可用（`enabled_in: [sim]`）；进入后站立待命，从动作列表触发舞蹈、功夫、Dance 1、Packed、Jumps 1 |
 | SONIC 运控 | `sonic` | 播放参考动作，或启动“SONIC 规划行走”或“通用步态摇杆” |
 | 感知运控（Hiking） | `hiking` | SDK torso 相机深度经 ZMQ 输入；支持仿真和 RealSense 实机桥接 |
+| SONIC v1.1 运控 | `sonic_v1_1` | 仅仿真可用；站立待命，启动“GR00T 视觉任务”规划器后执行大脑进程给出的动作和手指目标 |
 | 地形运控（Watch Your Step） | `watch_your_step` | 仅仿真；使用局部高程图和骨盆线速度，MuJoCo 窗口显示地形与模型预测的两个落脚采样区 |
 | SuperMimic 运控 | `supermimic_mode` | 播放参考动作，或启动“通用步态摇杆” |
 | [BFM-Zero 运控](docs/bfm_zero_sim.md) | `bfm_zero` | 支持通用步态摇杆，实机 11 项，仿真另有侧向移动、转身及 5 项保持动作 |
@@ -72,6 +73,19 @@ output/staging/bin/run_g1.sh --sim --stairs
 Hiking 建议前进速度 `0.5 m/s`。仅关闭 TUI 加 `--no-tui`；无窗口将 `simulation.mujoco.viewer` 设为 `false`。
 PC 额外安装 `libzmq3-dev libegl1-mesa-dev`。
 相机位姿、协议、验证命令及实机桥接边界见 [感知运控说明](docs/perceptive_control.md)。
+
+## 视觉任务仿真
+
+大脑进程 `vla_runtime`（GR00T N1.7）根据头部相机图像和任务指令，给“SONIC v1.1 运控”提供
+动作隐变量和 Dex3-1 手指目标。`--dex3` 选择带灵巧手和头部相机的平地场景，`--kitchen`
+选择厨房场景（需先用脚本生成）：
+
+```bash
+output/staging/bin/run_g1.sh --sim --kitchen   # 终端 1：仿真、控制和 TUI
+output/staging/bin/run_vla_g1.sh               # 终端 2：大脑进程
+```
+
+模型放置、场景生成、跨机运行和操作步骤见 [视觉任务说明](docs/vision_task.md)。
 
 ## 快速开始
 
@@ -143,7 +157,7 @@ BFM-Zero 在 K3 默认使用双核 INT8，需支持 RowDot 的[算子库](docs/b
 run_g1.sh --sim
 ```
 
-默认启动三个核心进程和 TUI；只启动核心进程加 `--no-tui`。用 `--stairs` 选择 16 cm 直梯，或用 `--office` 选择两层办公室。办公室从一层起步，楼梯分 13、6、9 级，两次平台均右转；每级高 16.5 cm、进深 26 cm、宽 1.1 m。场景不改变所选模型。
+默认启动三个核心进程和 TUI；只启动核心进程加 `--no-tui`。用 `--stairs` 选择 16 cm 直梯，或用 `--office` 选择两层办公室；`--dex3` 和 `--kitchen` 见[视觉任务说明](docs/vision_task.md)。办公室从一层起步，楼梯分 13、6、9 级，两次平台均右转；每级高 16.5 cm、进深 26 cm、宽 1.1 m。场景不改变所选模型。
 
 在 MuJoCo 窗口按 `Tab` 打开场景列表，用上下键选择、回车切换，`Esc` 取消。热切换保留当前姿态、速度和运控；请在两个场景共有的地面切换。按 `Backspace` 会在当前场景出生点重新启动整套本地仿真，回到 `POWER_OFF`。
 仿真网页入口为 `http://127.0.0.1:8766/`，可与 TUI、手柄同时查看，控制权仍为单一持有者；手机连接方式见 [手机遥控](docs/phone_teleop.md)。
@@ -189,6 +203,7 @@ run_g1.sh --real --tui
 | `config/g1.yaml` | 仿真与实机共用的主配置，包括状态机、策略、遥控和日志 |
 | `config/g1_hardware.yaml` | 电机总线、关节映射、腰踝耦合及 IMU 安装配置 |
 | `resources/xml/`、`resources/urdf/`、`resources/meshes/` | 仿真与结构资源 |
+| `resources/scenes/` | 脚本生成的场景资源，不纳入 Git |
 | `resources/kinematics/` | 腰踝耦合标定数据接口，数据单独提供 |
 | `policy/` | 模型与参考动作，按 YAML 路径放置 |
 | `resources/arm_interactions/`、`resources/audio/` | 可选交互动作与内置提示音 |
@@ -198,6 +213,7 @@ run_g1.sh --real --tui
 - [运控与动作](resources/motion_modes/README.md)：模式选择、动作触发及策略交接。
 - [硬件接入](docs/hardware.md)：总线设备、IMU 安装与部署前检查。
 - [耦合标定](resources/kinematics/README.md)：腰踝数据格式、关节顺序与映射接口。
+- [视觉任务](docs/vision_task.md)：GR00T + SONIC v1.1 的模型、场景、运行与日志。
 - [手柄操作](docs/gamepad.md)：按键绑定、长按、控制权与震动。
 - [手机遥控](docs/phone_teleop.md)：网页入口、按键、双摇杆与速度配置。
 - [动作预览](docs/action_previews.md) 介绍网页和 App 共用的动作清单、视频生成与校验。

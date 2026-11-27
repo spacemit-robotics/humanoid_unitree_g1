@@ -1,7 +1,7 @@
 # 运控模式与动作
 
 `config/g1.yaml` 的 `policy_names` 定义可选模式，默认常规运控（LocoMode）。
-舞蹈运控和地形运控（Watch Your Step）配置为 `enabled_in: [sim]`，只在仿真后端可选。
+舞蹈运控、SONIC v1.1 运控和地形运控（Watch Your Step）配置为 `enabled_in: [sim]`，只在仿真后端可选。
 底层模型与动作资源放在 `policy/`，不随源码提交；
 `download_models_g1.sh` 获取模型库中已发布的资源。BFM-Zero 需另按[资源准备说明](../../docs/bfm_zero_sim.md)准备 `policy/bfm_zero/`。
 
@@ -16,6 +16,7 @@
 | 感知运控（Hiking） | `hiking` | 使用深度相机输入，按速度指令行走 | 无 |
 | 地形运控（Watch Your Step） | `watch_your_step` | 使用局部高程图和骨盆速度，窗口显示两个预测落脚采样区 | 无 |
 | [BFM-Zero 运控](../../docs/bfm_zero_sim.md) | `bfm_zero` | 自然站立，等待动作或通用步态摇杆启动 | 两端共有 11 项定时动作，仿真另有 2 项定时动作和 5 项保持动作 |
+| SONIC v1.1 运控 | `sonic_v1_1` | 使用中性姿态静态参考站立，等待规划器启动 | 平稳站立；规划器“GR00T 视觉任务” |
 
 SONIC 和 SuperMimic 还可从动作列表点播扭扭舞、热身、街舞、查尔斯顿 2、太极、江南 Style、樱花胜利摇摆、迪斯科摇摆和复古扭步。其中热身、太极和江南 Style 仅在仿真中开放。
 
@@ -35,7 +36,7 @@ ProtoMotions 暂不提供模式入口和动作绑定，保留执行策略与资�
 | Dance 1 | `dance1` | `tracking` | `policy/tracking/`，配套参考 131.48 秒 |
 | Packed | `packed` | `tracking_packed` | `policy/tracking_packed/`，配套参考 131.48 秒 |
 | Jumps 1 | `jumps1` | `tracking_wbt_jumps1` | `policy/tracking_wbt_jumps1/`，配套参考 244.44 秒 |
-| 平稳站立 | `standing` | `sonic` | `policy/sonic/references/standing/`，两帧相同的中性姿态参考 |
+| 平稳站立 | `standing` | `sonic`、`sonic_v1_1` | `policy/sonic/references/standing/`，两帧相同的中性姿态参考 |
 | 慢走 | `slow_walk` | `sonic` | `policy/sonic/references/slow_walk/`，5.46 秒，起步、向前四步、停稳 |
 | 行走转身 | `walk` | `sonic` | `policy/sonic/references/walk/`，9.10 秒 |
 | 玛卡莲娜舞 | `macarena` | `sonic` | `policy/sonic/references/macarena/`，27.50 秒 |
@@ -103,6 +104,13 @@ SONIC encoder 和 decoder 复用 `g1_cpu_runtime`：CPU 推理、2 线程、关�
 允许规划输出 9–11 个 token；迟到轨迹跳过过期部分并完成 8 帧混合。
 其他主机可按可用核心调整这组配置；`events.log` 的 `RL runtime ready`、
 `SONIC encoder ready`、`SONIC planner model ready` 记录 provider 和 worker 实际落核与调度。
+
+SONIC v1.1 运控使用 SONIC v1.1 的 `model_encoder.onnx` 和 `model_decoder.onnx`
+（`policy/sonic_v1_1/`），观测、增益、默认姿态和动作尺度与 SONIC 运控相同，隐变量空间为
+`sonic_v1_1`。规划器“GR00T 视觉任务”（`gr00t`，类型 `latent_stream`）运行期间，解码器直接
+使用大脑进程给出的隐变量，不再编码参考动作；同一段数据里的手指目标经
+`robot_base.auxiliary_joints` 下发给 Dex3-1 灵巧手。模型、场景和启动方式见
+[视觉任务说明](../../docs/vision_task.md)。
 
 SuperMimic 使用 SuperMimic-Repro-Sim2Real 的 `e13i_0291000` 模型，
 以 50 Hz 推理（`infer_decimation: 1`），复用 `g1_cpu_runtime`。

@@ -76,7 +76,7 @@ class GamepadBindingsTest(unittest.TestCase):
     def test_catalog(self):
         catalog = self.config["rl_policy"]["onnx_infer"]
         mapped = {binding["value"] for binding in self.bindings if binding["operation"] == "policy"}
-        self.assertEqual(set(catalog["policy_names"]) - mapped, {"watch_your_step", "bfm_zero"})
+        self.assertEqual(set(catalog["policy_names"]) - mapped, {"watch_your_step", "bfm_zero", "sonic_v1_1"})
         self.assertEqual(catalog["policies"]["watch_your_step"]["enabled_in"], ["sim"])
         self.assertTrue(mapped.issubset(catalog["policy_names"]))
         self.assertEqual(set(catalog["policies"]["hiking"].get("enabled_in", ["sim", "real"])), {"sim", "real"})
@@ -162,7 +162,7 @@ class GamepadBindingsTest(unittest.TestCase):
     def test_motion_planners(self):
         catalog = self.config["rl_policy"]["onnx_infer"]
         planners = self.config["motion_planners"]
-        self.assertEqual(set(planners), {"bfm_stick", "sonic_planner"})
+        self.assertEqual(set(planners), {"bfm_stick", "sonic_planner", "gr00t"})
         for entry in (planners["bfm_stick"], catalog["policies"]["sonic"],
                       catalog["policies"]["supermimic_mode"], catalog["policies"]["bfm_zero"]):
             self.assertCountEqual(entry.get("enabled_in", ["sim", "real"]), ["sim", "real"])
@@ -175,8 +175,13 @@ class GamepadBindingsTest(unittest.TestCase):
         listed = {name: policy["policy_adapter"].get("planners", [])
                   for name, policy in catalog["policies"].items() if "policy_adapter" in policy}
         self.assertEqual({name: names for name, names in listed.items() if names}, {
-            "sonic": ["sonic_planner", "bfm_stick"], "supermimic_mode": ["bfm_stick"],
+            "sonic_v1_1": ["gr00t"], "sonic": ["sonic_planner", "bfm_stick"], "supermimic_mode": ["bfm_stick"],
             "bfm_zero": ["bfm_stick"], "parkour": ["bfm_stick"], "instinct_walk": ["bfm_stick"]})
+        # The task planner runs against a simulated scene and is selected from the planner list.
+        self.assertEqual(planners["gr00t"]["type"], "latent_stream")
+        self.assertEqual(planners["gr00t"]["category"], "realtime")
+        self.assertEqual(planners["gr00t"]["enabled_in"], ["sim"])
+        self.assertEqual(catalog["policies"]["sonic_v1_1"]["enabled_in"], ["sim"])
         for name, policy in catalog["policies"].items():
             # A planner is registered once under motion_planners, not inside a policy.
             self.assertNotIn("planner", policy.get("policy_adapter", {}), name)
