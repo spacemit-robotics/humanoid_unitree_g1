@@ -87,12 +87,8 @@ SONIC 运控在 `policy_adapter.planners` 中列出规划器 `sonic_planner`（�
 
 SONIC 使用独立的 FP32 `model_encoder.onnx` 和 `model_decoder.onnx`，
 先将参考编码为 64 维 latent，再与 930 维本体历史拼接交给 decoder，每秒执行 50 次。
-动作播放与规划行走共用这两个模型；规划器另用 `policy/sonic/planner_sonic.onnx`
-在后台生成参考，控制线程持续使用最近的有效参考。
-`robot_base.threads.motion_planner` 把规划线程配置到 CPU 0，使用 `sched: other`；
-规划器的 `runtime` 为 `provider: auto`、8 线程，K3 上经 SpacemiT EP 在 A100（CPU 8–15）
-推理，x86 仿真使用 CPU。规划模型在首次启动规划器时加载并预热，K3 上约 20 秒
-（`prepare_time: 20` 用于估计进度），同一次 RL 内只加载一次。
+动作播放与规划行走共用这两个模型。规划器首次启动时加载并预热，在 K3 上通过
+SpaceMIT EP 生成参考。规划线程使用 CPU 0，推理默认使用 4 个 A100 核（8、10、12、14）。
 所有策略及 SONIC encoder 复用 `g1_cpu_runtime`：CPU FP32、2 线程、关闭忙等，
 调用线程为 `rl_infer`（CPU 7），额外 worker 绑定 CPU 4。encoder 与 decoder 串行执行，
 共用这两个物理核，不占 A100。驱动、控制仍使用 CPU 1、2。

@@ -66,6 +66,8 @@ sudo apt install -y libeigen3-dev libyaml-cpp-dev spacemit-tcm pkg-config python
 
 安装 SpacemiT ONNX Runtime 的步骤见 SDK 中 `components/model_zoo/rl/README.md`；如需在 K3 显示仿真窗口，还需按 `components/simulation/mujoco/README.md` 准备图形依赖。
 
+SONIC 规划器在 K3 上使用支持显式算子的 SpaceMIT EP。请将配套的 `planner.onnx`、`planner.data` 和 `weights.bin` 放在 `policy/sonic/planner_explicit/`。
+
 ### 构建编译
 
 完整构建在 SDK 根目录执行：

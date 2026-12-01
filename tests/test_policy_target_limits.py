@@ -86,10 +86,9 @@ class PolicyTargetLimitsTest(unittest.TestCase):
         planner = self.config["motion_planners"]["sonic_planner"]
         self.assertEqual(planner.get("thread", "motion_planner"), "motion_planner")
         self.assertEqual(planner_cpus, {0})
-        self.assertEqual(planner["runtime"]["provider"], "auto")
-        self.assertEqual(planner["runtime"]["threads"], 8)
-        self.assertEqual(planner["runtime"]["ep_options"]["SPACEMIT_EP_INTRA_THREAD_AFFINITY"],
-                         "8;9;10;11;12;13;14;15")
+        self.assertEqual(planner["runtime"]["provider"], "spacemit")
+        self.assertEqual(planner["runtime"]["threads"], 4)
+        self.assertEqual(planner["runtime"]["affinity"], "8;10;12;14")
         self.assertFalse(planner["runtime"]["ort_spinning"])
         self.assertEqual(planner["lookahead"], 0.04)
         self.assertEqual(planner["check_interval"], 0.1)
