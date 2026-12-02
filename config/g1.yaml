@@ -350,7 +350,8 @@ motion_planners:
     # Model load plus warm-up measured on K3 (4 s + 16 s); the progress shown to the
     # operator starts from this value and uses the measured time after the first load.
     prepare_time: 20
-    model_path: policy/sonic/planner_sonic.onnx
+    model_path: policy/sonic/planner_explicit/planner.onnx
+    exposed_outputs: [decoder_needs_compensation]
     mode: -1
     output_fps: 50
     # Check the latest command at 10 Hz; unchanged commands follow the mode cadence.
@@ -364,19 +365,7 @@ motion_planners:
     walk_max_speed: 2.5
     random_seed: 1234
     allowed_pred_num_tokens: [0, 0, 0, 1, 1, 1, 0, 0, 0, 0, 0]
-    runtime:
-      provider: auto
-      threads: 8
-      ort_spinning: false
-      # SpaceMIT EP 2.0.7+: FP32 network on A100, geometric operations on X100.
-      # EP-only affinity keeps the same YAML usable for x86 CPU simulation.
-      ep_options:
-        SPACEMIT_EP_INTRA_THREAD_AFFINITY: "8;9;10;11;12;13;14;15"
-        SPACEMIT_EP_DISABLE_OP_TYPE_FILTER: "Abs;And;ArgMax;ArgMin;Atan;Clip;ConstantOfShape;Cos;CumSum;Equal;Expand;Floor;Gather;GatherElements;Greater;GreaterOrEqual;IsNaN;Less;LessOrEqual;Max;Min;Mod;Not;OneHot;Or;Range;ScatterElements;ScatterND;Shape;Sin;Slice;Sqrt;TopK;Where;Softmax"
-        SPACEMIT_EP_DISABLE_OP_NAME_FILTER: "/MatMul;/MatMul_1;/MatMul_2;/MatMul_3;/MatMul_4;/MatMul_5;/MatMul_6;/MatMul_7;/MatMul_8;/MatMul_9;/MatMul_10;/MatMul_11;/MatMul_12;/MatMul_13;/MatMul_14;/MatMul_15;/MatMul_16;/MatMul_17;/MatMul_18;/MatMul_19;/MatMul_20;/MatMul_21;/MatMul_22;/MatMul_23;/MatMul_24;/MatMul_25;/MatMul_26;/MatMul_27;/MatMul_28;/MatMul_29;/MatMul_30;/MatMul_31"
-        SPACEMIT_EP_DISABLE_FLOAT16_EPILOGUE: "1"
-        SPACEMIT_EP_DENSE_ACCURACY_LEVEL: "2"
-        SPACEMIT_EP_ENABLE_BLOCKLAYOUT: "0"
+    runtime: {provider: spacemit, threads: 4, affinity: "8;10;12;14", ort_spinning: false}
 
 # ============================================================
 # RL Policy 模块参数
@@ -1269,7 +1258,7 @@ rl_policy:
         policy_adapter:
           type: sonic
           encoder:
-            model_path: policy/sonic/model_encoder.onnx
+            model_path: policy/sonic/model_encoder_routed.onnx
             observation_term: sonic_latent
             latent_dim: 64
             runtime: *g1_cpu_runtime
