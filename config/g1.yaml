@@ -1258,7 +1258,7 @@ rl_policy:
         policy_adapter:
           type: sonic
           encoder:
-            model_path: policy/sonic/model_encoder.onnx
+            model_path: policy/sonic/model_encoder_routed.onnx
             observation_term: sonic_latent
             latent_dim: 64
             runtime: *g1_cpu_runtime

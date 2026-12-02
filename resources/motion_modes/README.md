@@ -85,7 +85,7 @@ SONIC 运控在 `policy_adapter.planners` 中列出规划器 `sonic_planner`（�
 动作，目录动作播放期间不能启动规划器。同一次 RL 内再次启动不重新加载；离开 RL 后
 规划器被卸载。规划器加载或规划失败时回到待命并显示原因，RL 继续运行。
 
-SONIC 使用独立的 FP32 `model_encoder.onnx` 和 `model_decoder.onnx`，
+SONIC 使用独立的 FP32 encoder 和 decoder，
 先将参考编码为 64 维 latent，再与 930 维本体历史拼接交给 decoder，每秒执行 50 次。
 动作播放与规划行走共用这两个模型。规划器首次启动时加载并预热，在 K3 上通过
 SpaceMIT EP 生成参考。规划线程使用 CPU 0，推理默认使用 4 个 A100 核（8、10、12、14）。
