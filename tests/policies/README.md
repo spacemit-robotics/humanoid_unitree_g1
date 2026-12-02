@@ -96,9 +96,8 @@ python3 -B application/native/humanoid_unitree_g1/tests/policies/test_runtime.py
 所以 `planner_stop` 要排在动作段用完之前。厨房场景的任务判定记录在 driver 日志的
 `sim_scene_task.csv`，手指的位置和目标记录在 control 日志的 `control_aux_joint.csv`。
 
-SONIC v1.1 的 decoder 约 150 MB（SONIC 运控的约 41 MB），开发机上每步推理约 8 ms。机器同时有
-其他负载时推理会超过 `rl_safety.inference_deadline_s`（20 ms），连续超时后报
-`policy/command_timeout` 并进入 SAFETY。遇到这类失败先看
+机器同时有其他重负载时，SONIC v1.1 的推理可能超过 `rl_safety.inference_deadline_s`（20 ms），
+连续超时后报 `policy/command_timeout` 并进入 SAFETY。遇到这类失败先看
 `control_inference_progress_sonic_v1_1.csv` 里的推理耗时，机器空闲后重跑。
 
 `velocity:vx,vy,wz,秒数` 持续发送速度，检查实际位移或转角方向，然后归零并观察 3 秒。

@@ -105,7 +105,8 @@ SONIC encoder 和 decoder 复用 `g1_cpu_runtime`：CPU 推理、2 线程、关�
 其他主机可按可用核心调整这组配置；`events.log` 的 `RL runtime ready`、
 `SONIC encoder ready`、`SONIC planner model ready` 记录 provider 和 worker 实际落核与调度。
 
-SONIC v1.1 运控使用 SONIC v1.1 的 `model_encoder.onnx` 和 `model_decoder.onnx`
+SONIC v1.1 运控使用 SONIC v1.1 的 `model_encoder_int8.onnx` 和
+`model_decoder_int8.onnx`
 （`policy/sonic_v1_1/`），观测、增益、默认姿态和动作尺度与 SONIC 运控相同，隐变量空间为
 `sonic_v1_1`。规划器“GR00T 视觉任务”（`gr00t`，类型 `latent_stream`）运行期间，解码器直接
 使用大脑进程给出的隐变量，不再编码参考动作；同一段数据里的手指目标经

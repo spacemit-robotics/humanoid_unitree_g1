@@ -1566,19 +1566,27 @@ rl_policy:
         max_roll: 2.0
         max_pitch: 2.0
 
-      # GEAR-SONIC v1.1（LocoManiLab 发布的 encoder / decoder）。decoder 的观测、动作和增益与
-      # sonic 相同；encoder 输入按 v1_1 排布，隐变量与 sonic 不通用。gr00t 规划器运行时
-      # 直接跟随它发布的隐变量段，灵巧手目标随隐变量段下发。
+      # GEAR-SONIC v1.1（LocoManiLab 发布的 encoder / decoder，INT8 动态量化版）。
+      # decoder 的观测、动作和增益与 sonic 相同；encoder 输入按 v1_1 排布，隐变量与 sonic 不通用。
+      # gr00t 规划器运行时直接跟随它发布的隐变量段，灵巧手目标随隐变量段下发。
       sonic_v1_1:
         display_name: SONIC v1.1 运控
         enabled_in: [sim]
-        runtime: *g1_cpu_runtime
+        # 待命时每步运行 encoder 和 decoder，K3 上又与 GR00T 共用内存带宽，用 CPU 4–7 共 4 个线程
+        # （调用线程在 CPU 7）。
+        runtime: &sonic_v1_1_runtime
+          provider: cpu
+          threads: 4
+          affinity: "4;5;6"
+          ort_spinning: false
+          worker_sched: *rl_infer_sched
+          worker_priority: *rl_infer_priority
         switch_group: full_body
         policy_switch: {transition_duration: 0.5}
         command:
           init: [0, 0, 0]
           limits: {max_vx: 0, max_vy: 0, max_wz: 0}
-        model_path: "policy/sonic_v1_1/model_decoder.onnx"
+        model_path: "policy/sonic_v1_1/model_decoder_int8.onnx"
         custom_array_dims: {sonic_latent: 64}
         target_position_lower: *joint_lower
         target_position_upper: *joint_upper
@@ -1596,12 +1604,12 @@ rl_policy:
         policy_adapter:
           type: sonic
           encoder:
-            model_path: policy/sonic_v1_1/model_encoder.onnx
+            model_path: policy/sonic_v1_1/model_encoder_int8.onnx
             observation_term: sonic_latent
             latent_dim: 64
             layout: v1_1
             latent_space: sonic_v1_1
-            runtime: *g1_cpu_runtime
+            runtime: *sonic_v1_1_runtime
           catalog: sonic_v1_1_actions
           planners: [gr00t]
           reference_file: "policy/sonic/standing"

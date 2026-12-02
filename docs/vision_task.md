@@ -11,7 +11,7 @@
 
 | 路径（相对机型目录） | 内容 |
 | --- | --- |
-| `policy/sonic_v1_1/model_encoder.onnx`、`model_decoder.onnx` | SONIC v1.1 编码器和解码器，取自 LocoManiLab 的 `external/g1_backend/checkpoints/sonic/v1_1/g1/` |
+| `policy/sonic_v1_1/model_encoder_int8.onnx`、`model_decoder_int8.onnx` | SONIC v1.1 编码器和解码器，由 LocoManiLab 的 `external/g1_backend/checkpoints/sonic/v1_1/g1/` 中的模型做 INT8 动态量化得到，x86_64 和 K3 共用 |
 | `policy/sonic/standing/` | 待命参考，与 SONIC 运控共用 |
 | `policy/gr00t_n17/model/`、`policy/gr00t_n17/auxiliary/` | GR00T N1.7 的模型目录和辅助权重目录，格式见 `components/model_zoo/vla/README.md` |
 
@@ -85,8 +85,9 @@ run_vla_g1.sh
 最后一段动作播完后 0.5 s（`hold_timeout`）内没有新的一段，规划器进入失败状态并回到待命，
 RL 继续运行。
 
-SONIC v1.1 的 decoder 约 150 MB，x86_64 开发机上每步推理约 8 ms；机器有其他负载时推理超过
-20 ms 的期限，连续超时后报 `policy/command_timeout` 并进入 SAFETY。
+SONIC v1.1 待命时每步运行编码器和解码器，GR00T 接管后只运行解码器。推理超过 20 ms 的期限并连续超时
+后报 `policy/command_timeout`，进入 SAFETY。K3 上 GR00T 与 SONIC 共用内存带宽，模型用 INT8 版本，
+推理使用 CPU 4–7；其他进程不要占用这四个核。
 
 ## 结果与日志
 
