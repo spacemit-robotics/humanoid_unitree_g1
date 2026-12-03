@@ -233,6 +233,15 @@ logging:
 # ============================================================
 perception:
   depth:
+    profile: g1-sdk-hiking-v1
+    body: torso_link
+    camera: rgbd_camera
+    robot_root: pelvis
+    width: 64
+    height: 36
+    fovy: 58.29
+    position: [0.0576235, 0.01753, 0.42987]
+    xyaxes: [0, -1, 0, 0.738455340625884, 0, 0.674302387583723]
     publish_sim: false      # 实机由大脑 RealSense 桥接发布
     endpoint: "tcp://192.168.60.1:5560"
     clock: robot
@@ -246,6 +255,7 @@ simulation:
   type: "mujoco"  # 仿真类型
 
   mujoco:  # MuJoCo 仿真专属参数
+    depth_stream: perception.depth
     depth_endpoint: "tcp://127.0.0.1:5560"
     preview_endpoint: "tcp://127.0.0.1:5563"
     # 初始化参数
@@ -1373,17 +1383,37 @@ rl_policy:
           2.5578897650279457, 1.814445686584846, 1.814445686584846, 0.907222843292423, 0.907222843292423, 0.907222843292423, 0.907222843292423,
           0.907222843292423, 1.06814150219, 1.06814150219, 0.907222843292423, 0.907222843292423, 0.907222843292423, 0.907222843292423,
           0.907222843292423, 1.06814150219, 1.06814150219]
-        custom_array_dims:
-          hiking_input: 896
+        custom_array_dims: {link_angular_velocity: 3, link_gravity: 3, mapped_joint_position: 29,
+          mapped_joint_velocity: 29, applied_action: 29, depth_features: 128}
         observation:
-          segment_0_terms: [hiking_input]
+          segment_0_terms: [link_angular_velocity, link_gravity, command, mapped_joint_position, mapped_joint_velocity, applied_action]
+          segment_0_mode: flat_history
+          segment_0_length: 8
+          segment_1_terms: [depth_features]
+          ang_vel_scale: 0.25
+          dof_vel_scale: 0.05
           strict_dim_check: true
-        policy_adapter:
-          type: hiking
-          encoder_path: policy/hiking/0-depth_encoder.onnx
+        perception_input:
+          stream: perception.depth
+          term: depth_features
+          history_init: repeat_first
+          frequency_hz: 50
+          imu_chain: {joints: [12, 13, 14], axes: [z, x, y]}
+          depth:
+            steps: [crop, inpaint, blur, normalize]
+            crop: [16, 18, 32, 18]
+            inpaint: [0.2, 3]
+            blur: [3, 1.0]
+            normalize: [2.5, 0]
+            frames: 8
+            spacing_s: 0.1
+          encoder:
+            path: policy/hiking/0-depth_encoder.onnx
+            input: input
+            output: output
+            sha256: "6da9f70e7f1cb3b37f02cac73fa16f6698afd427d9e44d833d345277a33b5b69"
           # Model joint order follows action_joint_index; the three waist axes are reversed.
           joint_signs: [1, 1, -1, 1, 1, -1, 1, 1, -1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
-          encoder_sha256: "6da9f70e7f1cb3b37f02cac73fa16f6698afd427d9e44d833d345277a33b5b69"
           actor_sha256: "81b1af17d36ac1191e2654c35fb902d89c1efd96eea612c0a27d77c1edb5b61a"
         command:
           smoothing: false
