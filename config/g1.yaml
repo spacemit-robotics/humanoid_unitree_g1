@@ -1192,7 +1192,7 @@ rl_policy:
         command:
           init: [0, 0, 0]
           limits: {max_vx: 0, max_vy: 0, max_wz: 0}
-        model_path: "policy/sonic/model_decoder.onnx"
+        model_path: "policy/sonic/model_decoder_fp16.onnx"
         custom_array_dims: {sonic_latent: 64}
         # Same envelope as walking policies; out-of-range targets are clamped, not rejected.
         target_position_lower: *joint_lower
