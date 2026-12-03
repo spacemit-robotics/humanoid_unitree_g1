@@ -85,11 +85,11 @@ SONIC 运控在 `policy_adapter.planners` 中列出规划器 `sonic_planner`（�
 动作，目录动作播放期间不能启动规划器。同一次 RL 内再次启动不重新加载；离开 RL 后
 规划器被卸载。规划器加载或规划失败时回到待命并显示原因，RL 继续运行。
 
-SONIC 使用独立的 FP32 encoder 和 decoder，
+SONIC 使用独立的 encoder 和 decoder，
 先将参考编码为 64 维 latent，再与 930 维本体历史拼接交给 decoder，每秒执行 50 次。
 动作播放与规划行走共用这两个模型。规划器首次启动时加载并预热，在 K3 上通过
 SpaceMIT EP 生成参考。规划线程使用 CPU 0，推理默认使用 4 个 A100 核（8、10、12、14）。
-所有策略及 SONIC encoder 复用 `g1_cpu_runtime`：CPU FP32、2 线程、关闭忙等，
+SONIC encoder 和 decoder 复用 `g1_cpu_runtime`：CPU 推理、2 线程、关闭忙等，
 调用线程为 `rl_infer`（CPU 7），额外 worker 绑定 CPU 4。encoder 与 decoder 串行执行，
 共用这两个物理核，不占 A100。驱动、控制仍使用 CPU 1、2。
 无桌面服务配置将日志/HMI 等后台任务限制在 CPU 0、3、5、6；网络和 USB2 中断移到 CPU 3，
