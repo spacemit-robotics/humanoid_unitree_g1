@@ -233,6 +233,7 @@ logging:
 # ============================================================
 perception:
   depth:
+    type: depth
     profile: g1-sdk-hiking-v1
     body: torso_link
     camera: rgbd_camera
@@ -1396,6 +1397,8 @@ rl_policy:
         perception_input:
           stream: perception.depth
           term: depth_features
+          frames: 8
+          spacing_s: 0.1
           history_init: repeat_first
           frequency_hz: 50
           imu_chain: {joints: [12, 13, 14], axes: [z, x, y]}
@@ -1405,8 +1408,6 @@ rl_policy:
             inpaint: [0.2, 3]
             blur: [3, 1.0]
             normalize: [2.5, 0]
-            frames: 8
-            spacing_s: 0.1
           encoder:
             path: policy/hiking/0-depth_encoder.onnx
             input: input
