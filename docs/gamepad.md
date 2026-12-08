@@ -94,3 +94,40 @@ dry-run 不连接 HMI、不发控制命令或震动。用 `--policy dance_mode`�
 安装器提供精确匹配 `054c:09cc` 的 hidraw 规则，授予 input 组写权限；
 接口不可用时只关闭震动，不中断控制输入。协议定义参考
 [Linux hid-playstation](https://github.com/torvalds/linux/blob/master/drivers/hid/hid-playstation.c)。
+
+
+### 通用步态摇杆（PC 仿真）
+
+从 SDK 工作树启动，`source build/envsetup.sh` 后执行
+`bash application/native/humanoid_unitree_g1/scripts/run_bfm_stick_sim.sh`。该入口在仿真配置副本中使用标准 FP32 SONIC 解码器。
+打开 http://127.0.0.1:8766/ ，接管并进入 RL，选择 SONIC 或 SuperMimic，应用后在「动作规划器」选「通用步态摇杆」、点「启动」。
+实体手柄在这两个模式下长按 LT + L3 一秒启动，Y 切慢／快档。左杆平移、右杆左右转向，两个杆可组合。网页可用双摇杆，键盘用 W/A/S/D 配合 J/L。停止规划器后可点播目录动作。
+
+比较两种跟踪器时，在平地依次试轻推到满推、前进带转向、斜前／斜后、纯侧移、原地转、掉头、短点、松杆和连续反向。在「常规运控（MJLab）」中用相同杆量作手感对照。摇杆上限由各策略配置，界面会显示当前采用的速度。
+
+机型资产 `policy/bfm_stick/gaits.npz` 由 `scripts/prepare_bfm_gaits.py` 从 LoCoFT 的 `g1_loco_mix_v1.tar.gz` 和 BONES G1 120 Hz CSV 生成。额外动作来自 BONES 查看器的 G1 CSV 接口，名称如下，导出同时生成左右镜像：
+
+```text
+idle_turn_270_R_001__A265
+idle_turn_360_R_001__A255
+neutral_turning_around_R_001__A097
+turn_walk_270_001__A049
+walk_arc_cw_loop_R_normal_pace_001__A443
+walk_ff_loop_225_R_001__A234
+walk_ff_loop_270_R_001__A234
+walk_ff_loop_315_R_001__A234
+walk_ff_loop_360_R_001__A265
+walk_sideway_045_loop_001__A021
+```
+
+这 45 个条目包含续训包中的 20 条 BONES-SEED、5 条 LAFAN1，以及另外挑选的 10 条 BONES-SEED G1 动作和它们的 10 条镜像。斜向、弧线等组合指令会从中匹配参考。
+
+前进、后退、纯横移、原地转使用 `policy/bfm_stick/mocap_cycles.npz` 的 12 个循环。慢速和中速前进分别截取 SONIC「行走转身」A428 中的一个完整步态周期，保留原有摆臂和躯干运动。快速前进取 BONES A443，后退取 A021。横移取真人侧步 A028／A072，原地转取 A067／A148；左右方向由同一段动捕镜像生成。左杆定平移，右杆定转向，松杆沿用规划器的减速收步。在同一次仿真中切换 SONIC 和 SuperMimic，可以用相同的参考比较两个策略。
+
+在机型目录重建真人周期库：
+
+```bash
+/usr/bin/python3 scripts/prepare_bfm_human_cycles.py policy/bfm_stick/sources policy/bfm_stick/mocap_cycles.npz
+```
+
+输入包括上面的 45 条库、SDK 的 A428 动作目录，以及 BONES G1 查看器的四个 120 Hz CSV。文件名和裁剪帧在生成脚本中，帧号按转换后的 50 Hz 计算。上版对照保留在 `policy/bfm_stick/cycles.npz`：前进／后退来自 BONES，横移和原地转来自本机 `walk_mjlab` 仿真。规划器分支和过渡时序见 Common 的 `src/behavior_manager/motion_planner/README.md`。

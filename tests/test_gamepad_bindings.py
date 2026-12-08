@@ -34,6 +34,8 @@ class GamepadBindingsTest(unittest.TestCase):
             ("RIGHT", "sonic"): ("planner_preset", "next", 0, "tap"),
             ("UP", "sonic"): ("planner_preset", "higher", 0, "tap"),
             ("DOWN", "sonic"): ("planner_preset", "lower", 0, "tap"),
+            ("LT+L3", "sonic"): ("planner", "bfm_stick", 1000, "press"),
+            ("LT+L3", "supermimic_mode"): ("planner", "bfm_stick", 1000, "press"),
             ("LT+UP", "sonic"): ("planner", "sonic_planner", 1000, "press"),
             ("LT+DOWN", ""): ("policy", "walk_rlgym", 1000, "press"),
             ("LT+LEFT", ""): ("policy", "supermimic_mode", 1000, "press"),
@@ -48,6 +50,7 @@ class GamepadBindingsTest(unittest.TestCase):
             ("RT+Y", "supermimic_mode"): ("action", "sm_dance", 1000, "press"),
             ("Y", "walk_mjlab"): ("preset", "toggle", 0, "tap"),
             ("Y", "walk_rlgym"): ("preset", "toggle", 0, "tap"),
+            ("Y", "supermimic_mode"): ("preset", "toggle", 0, "tap"),
             ("Y", "sonic"): ("preset", "toggle", 0, "tap"),
             ("RT+A", "sonic"): ("action", "standing", 1000, "press"),
             ("RT+B", "sonic"): ("action", "walk", 1000, "press"),
@@ -80,7 +83,7 @@ class GamepadBindingsTest(unittest.TestCase):
                 self.assertEqual(policy["command"]["limits"], {"max_vx": 0, "max_vy": 0, "max_wz": 0})
         self.assertEqual(self.config["sonic_actions"]["action_names"],
                          ["standing", "slow_walk", "walk", "macarena",
-                          "handshake", "wave_high", "wave_chest", "blow_kiss", "clap_short",
+                          "handshake", "wave_high", "wave_chest", "blow_kiss", "clap_short", "greeting_sequence",
                           "rhythm_1", "rhythm_2", "rhythm_3", "rhythm_4",
                           "twist", "warm_up", "street", "charleston_2",
                           "tai_chi", "gangnam_style", "sakura_sway",
@@ -95,32 +98,40 @@ class GamepadBindingsTest(unittest.TestCase):
         self.assertNotIn("sonic_planner", catalog["policies"])
         sonic = catalog["policies"]["sonic"]
         normal = self.config["rl_policy"]["onnx_infer"]["policies"]["sonic"]
+        self.assertEqual(sonic.pop("model_path"), "policy/sonic/model_decoder.onnx")
+        self.assertEqual(normal.pop("model_path"), "policy/sonic/model_decoder_fp16.onnx")
+        for policy, filename in ((sonic, "model_encoder"), (normal, "model_encoder_routed")):
+            self.assertEqual(policy["policy_adapter"]["encoder"].pop("model_path"), f"policy/sonic/{filename}.onnx")
+        self.assertEqual(sonic["policy_adapter"].pop("planners"), ["sonic_planner"])
+        self.assertEqual(normal["policy_adapter"].pop("planners"), ["sonic_planner", "bfm_stick"])
         self.assertEqual(sonic, normal)
         planners = [cfg["motion_planners"] for cfg in (self.config, config)]
         for group, speeds in zip(planners, [(0.6, 0.8), (0.3, 0.5)]):
             teleop = group["sonic_planner"]["command"].pop("teleop")
             self.assertEqual(teleop, {"slow_limits": [speeds[0], 0.3, 2.0], "fast_limits": [speeds[1], 0.3, 2.0]})
             self.assertEqual(group["sonic_planner"]["command"]["limits"]["max_wz"], 2.0)
-        self.assertEqual(*planners)
+        self.assertEqual(planners[0]["sonic_planner"], planners[1]["sonic_planner"])
         self.assertEqual(catalog["policies"]["dance_mode"]["enabled_in"], ["sim"])
 
     def test_motion_planners(self):
         catalog = self.config["rl_policy"]["onnx_infer"]
         planners = self.config["motion_planners"]
-        self.assertEqual(list(planners), ["sonic_planner"])
+        self.assertEqual(set(planners), {"bfm_stick", "sonic_planner"})
         self.assertEqual(planners["sonic_planner"]["type"], "sonic_planner")
         self.assertEqual(planners["sonic_planner"]["category"], "realtime")
         self.assertIn("规划", planners["sonic_planner"]["display_name"])
         listed = {name: policy["policy_adapter"].get("planners", [])
                   for name, policy in catalog["policies"].items() if "policy_adapter" in policy}
-        self.assertEqual({name: names for name, names in listed.items() if names}, {"sonic": ["sonic_planner"]})
+        self.assertEqual({name: names for name, names in listed.items() if names}, {
+            "sonic": ["sonic_planner", "bfm_stick"], "supermimic_mode": ["bfm_stick"]})
         for name, policy in catalog["policies"].items():
             # A planner is registered once under motion_planners, not inside a policy.
             self.assertNotIn("planner", policy.get("policy_adapter", {}), name)
             self.assertNotIn("auto_planner", policy.get("policy_adapter", {}), name)
         self.assertNotIn("sonic_planner", catalog["policies"])
         bound = [(b["value"], b.get("policy", "")) for b in self.bindings if b["operation"] == "planner"]
-        self.assertEqual(bound, [("sonic_planner", "sonic")])
+        self.assertCountEqual(bound, [("bfm_stick", "sonic"), ("bfm_stick", "supermimic_mode"),
+                                      ("sonic_planner", "sonic")])
 
     def test_locomode_commands_and_motion_actions(self):
         policies = self.config["rl_policy"]["onnx_infer"]["policies"]
@@ -153,7 +164,7 @@ class GamepadBindingsTest(unittest.TestCase):
         policy = self.config["rl_policy"]["onnx_infer"]["policies"]["supermimic_mode"]
         self.assertNotIn("policy_actions", policy)
         self.assertEqual(policy["policy_adapter"], {"type": "supermimic", "catalog": "supermimic_actions",
-                                                    "anchor_body_index": 0})
+                                                    "planners": ["bfm_stick"], "anchor_body_index": 0})
         home = self.config["behavior_manager"]["home"]
         self.assertEqual(policy["target_position_lower"], home["target_position_lower"])
         self.assertEqual(policy["target_position_upper"], home["target_position_upper"])
@@ -163,6 +174,7 @@ class GamepadBindingsTest(unittest.TestCase):
         self.assertEqual(catalog["action_names"],
                          ["sm_standby", "sm_walk", "sm_clap", "sm_point", "sm_dance", "sm_langzi_tiqiu",
                           "sm_handshake", "sm_wave_high", "sm_wave_chest", "sm_blow_kiss", "sm_clap_short",
+                          "sm_greeting_sequence",
                           "sm_rhythm_1", "sm_rhythm_2", "sm_rhythm_3", "sm_rhythm_4",
                           "sm_twist", "sm_warm_up", "sm_street", "sm_charleston_2",
                           "sm_tai_chi", "sm_gangnam_style", "sm_sakura_sway",

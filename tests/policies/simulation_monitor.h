@@ -32,11 +32,16 @@ class SimulationMonitor {
         if (!trace_) throw std::runtime_error("cannot open simulation trace");
         descriptor_ = open(("/dev/shm/hmrs_" + prefix + "_state").c_str(), O_RDONLY | O_CLOEXEC);
         if (descriptor_ < 0) throw std::runtime_error("cannot open simulation monitor");
-        trace_ << "wall_time_s,device_time_s,mode,x,y,z,roll,pitch,yaw,vx,vy,wz\n";
+        trace_ << "wall_time_s,device_time_s,mode,x,y,z,roll,pitch,yaw,vx,vy,wz,step";
+        for (const auto &name : config["robot_base"]["joint_names"])
+            trace_ << ',' << name.as<std::string>();
+        trace_ << '\n';
     }
     ~SimulationMonitor() { if (descriptor_ >= 0) close(descriptor_); }
     SimulationMonitor(const SimulationMonitor &) = delete;
     SimulationMonitor &operator=(const SimulationMonitor &) = delete;
+
+    void SetStep(int step) { step_ = step; }
 
     void Poll(const std::string &mode) {
         // Do not use Shm::Read: its shared consumer index belongs to control, not this observer.
@@ -52,6 +57,8 @@ class SimulationMonitor {
             if (sample.header.magic != transport::kMagic || sample.header.version != transport::kVersion ||
                 sample.header.type != static_cast<uint16_t>(transport::MsgType::ROBOT_STATE) ||
                 sample.num_dof != 29 || !std::isfinite(sample.time)) continue;
+            if (last_sequence_ != 0)
+                yaw_ += std::remainder(sample.rpy[2] - state_.rpy[2], 2 * std::acos(-1.));
             state_ = sample;
             if (sample.header.seq == last_sequence_) return;
             last_sequence_ = sample.header.seq;
@@ -60,13 +67,18 @@ class SimulationMonitor {
             trace_ << std::fixed << std::setprecision(9) << wall << ',' << sample.time << ',' << mode;
             for (double value : sample.base_pos) trace_ << ',' << value;
             for (double value : sample.rpy) trace_ << ',' << value;
-            trace_ << ',' << sample.base_vel[0] << ',' << sample.base_vel[1] << ',' << sample.gyro[2] << '\n';
+            trace_ << ',' << sample.base_vel[0] << ',' << sample.base_vel[1] << ',' << sample.gyro[2] << ',' << step_;
+            for (int j = 0; j < sample.num_dof; ++j) trace_ << ',' << sample.joint_pos[j];
+            trace_ << '\n';
             return;
         }
     }
+    double Yaw() const { return yaw_; }
     const transport::RobotStatePacket &State() const { return state_; }
 
     private:
+    double yaw_ = 0;
+    int step_ = -1;
     int descriptor_ = -1;
     uint32_t last_sequence_ = 0;
     transport::RobotStatePacket state_{};

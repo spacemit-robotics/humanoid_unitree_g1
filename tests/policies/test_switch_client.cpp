@@ -101,9 +101,17 @@ int main(int argc, char **argv) {
         state("RL");
         Wait(client, 5);
         for (int index = 3; index < argc; ++index) {
+            observer.SetStep(index - 3);
             const std::string target = argv[index];
-            if (target.rfind("velocity:", 0) == 0) {
-                auto parameters = target.substr(9);
+            if (target == "preset:fast" || target == "preset:slow") {
+                Check(client.SetTeleopPreset(target.substr(7)));
+                continue;
+            }
+            // Keep the stick held across adjacent drive steps.
+            const bool drive = target.rfind("drive:", 0) == 0;
+            const bool stick = drive || target.rfind("stick:", 0) == 0;
+            if (stick || target.rfind("velocity:", 0) == 0) {
+                auto parameters = target.substr(stick ? 6 : 9);
                 std::replace(parameters.begin(), parameters.end(), ',', ' ');
                 std::istringstream values(parameters);
                 operator_service::Velocity velocity;
@@ -112,23 +120,29 @@ int main(int argc, char **argv) {
                     !std::isfinite(seconds) || seconds <= 0 || seconds > 60)
                     throw std::runtime_error("velocity step requires vx,vy,wz,seconds (0 < seconds <= 60)");
                 const auto before = observer.State();
+                const double start_yaw = observer.Yaw();
                 auto refreshed = Clock::now() - std::chrono::seconds(1);
                 Wait(client, seconds, {}, [&] {
                     if (Clock::now() - refreshed >= std::chrono::milliseconds(50)) {
-                        Check(client.SetVelocity(velocity));
+                        Check(stick ? client.SetTeleopInput(velocity) : client.SetVelocity(velocity));
                         refreshed = Clock::now();
                     }
                 });
-                Check(client.SetVelocity({}));
+                if (!drive) Check(stick ? client.SetTeleopInput({}) : client.SetVelocity({}));
                 const auto after = observer.State();
                 const double x = after.base_pos[0] - before.base_pos[0];
                 const double y = after.base_pos[1] - before.base_pos[1];
                 const double yaw = before.rpy[2];
                 const double forward = std::cos(yaw) * x + std::sin(yaw) * y;
                 const double lateral = -std::sin(yaw) * x + std::cos(yaw) * y;
-                const double turn = std::remainder(after.rpy[2] - yaw, 2 * std::acos(-1));
+                const double turn = observer.Yaw() - start_yaw;
                 std::cout << "MOTION " << target << " dx=" << forward << " dy=" << lateral
                     << " dyaw=" << turn << " height=" << after.base_pos[2] << std::endl;
+                if (drive) {
+                    if (after.base_pos[2] < 0.5 || client.LatestStatus().state != "RL")
+                        throw std::runtime_error("continuous driving left upright RL");
+                    continue;
+                }
                 if (after.base_pos[2] < 0.5 ||
                     (velocity.vx != 0 && forward * velocity.vx < 0.1 * seconds * velocity.vx * velocity.vx) ||
                     (velocity.vy != 0 && lateral * velocity.vy < 0.1 * seconds * velocity.vy * velocity.vy) ||

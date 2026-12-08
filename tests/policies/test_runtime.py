@@ -35,16 +35,16 @@ def main():
     subprocess.run(["cmake", "--build", str(build), "-j4"], check=True)
     output = sdk / "output" / f"g1_policy_sim_{datetime.now():%Y%m%d_%H%M%S}_{os.getpid()}"
     output.mkdir(exist_ok=False)
-    config = yaml.safe_load((machine / "config/g1.yaml").read_text())
+    config = yaml.safe_load(Path(os.environ.get("G1_CONFIG", machine / "config/g1.yaml")).read_text())
     args.initial = args.initial or config["rl_policy"]["onnx_infer"]["default_policy"]
     available = config["rl_policy"]["onnx_infer"]["policy_names"]
     if args.initial not in available:
         parser.error("Select a configured initial policy")
     extra_time = 0
     for step in args.policies:
-        if step.startswith("velocity:"):
+        if step.startswith(("velocity:", "stick:", "drive:")):
             try:
-                values = [float(value) for value in step[9:].split(",")]
+                values = [float(value) for value in step.split(":", 1)[1].split(",")]
             except ValueError:
                 parser.error("Velocity values must be finite numbers")
             if len(values) != 4 or not all(math.isfinite(value) for value in values) or not 0 < values[3] <= 60:
@@ -59,7 +59,8 @@ def main():
             extra_time += 183  # Background model load and warm-up, then a settle period.
         elif step == "planner_stop":
             extra_time += 33
-        elif (step not in available and step not in ("reference", "cancel", "idle", "finished")
+        elif (step not in available
+              and step not in ("reference", "cancel", "idle", "finished", "preset:fast", "preset:slow")
               and not step.startswith("action:")):
             parser.error("Steps must be modes, reference, action:ID, cancel, idle, finished, wait:SECONDS, "
                          "velocity, planner:ID or planner_stop")
@@ -83,7 +84,7 @@ def main():
         for thread in config["robot_base"]["threads"].values():
             thread["lock_memory"] = False
     config["transport"]["type"] = "shm"
-    config["transport"]["shm"]["prefix"] = f"g1_policy_test_{os.getpid()}"
+    config["transport"]["shm"]["prefix"] = f"g1_policy_test_{os.getpid()}_{time.time_ns():x}"
     config["logging"]["directory"] = str(output / "logs")
     config["logging"]["blackbox"]["enabled"] = False
     config["logging"]["telemetry"]["policy_enabled"] = args.policy_trace
