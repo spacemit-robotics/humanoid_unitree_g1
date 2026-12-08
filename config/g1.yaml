@@ -81,7 +81,7 @@ whole_body:
 
 # Shared terminal, web, Android and gamepad operator service.
 operator_service:
-  camera_preview: {policy: hiking, height_policies: [watch_your_step], port: 8889, real_rtsp: "rtsp://192.168.60.1:18554/hiking"}
+  camera_preview: {policy: hiking, port: 8889, real_rtsp: "rtsp://192.168.60.1:18554/hiking"}
   bind_address: "127.0.0.1"
   port: 8766
   # Phone control configuration: ../docs/phone_teleop.md.
@@ -244,6 +244,7 @@ perception:
     sim_fps: 50
     endpoint: tcp://127.0.0.1:5572
     sim_endpoint: tcp://127.0.0.1:5572
+    sim_regions_endpoint: tcp://127.0.0.1:5578
     clock: robot
     timeout_s: 0.2
   pelvis_velocity:
@@ -676,10 +677,10 @@ rl_policy:
         switch_group: full_body
         policy_switch: {transition_duration: 0.5}
         input_recovery: {balance_policy: stand, slow_after_s: 0.5, ramp_s: 1, timeout_s: 3}
-        model_path: policy/wys/policy.onnx
+        model_path: policy/wys/policy_regions.onnx
         model_io:
           inputs: [{name: obs, source: observation}]
-          outputs: [{name: action, target: action}]
+          outputs: [{name: action, target: action}, {name: sampled_regions, target: expose}]
         action_joint_index: [0, 6, 12, 1, 7, 13, 2, 8, 14, 3, 9, 15, 22, 4, 10, 16, 23, 5, 11, 17, 24, 18, 25, 19, 26, 20, 27, 21, 28]
         action_scale: [0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25]
         rl_default_pos: [-0.18, 0, 0, 0.4, -0.22, 0, -0.18, 0, 0, 0.4, -0.22, 0, 0, 0, 0, 0.2, 0.2, 0, 0.6, 0, 0, 0, 0.2, -0.2, 0, 0.6, 0, 0, 0]
@@ -694,6 +695,7 @@ rl_policy:
         custom_array_dims: {terrain: 693, odom_linear_velocity: 3}
         perception_input:
           stream: perception.foothold_grid
+          sim_region_output: sampled_regions
           additional_streams: {odom_linear_velocity: perception.pelvis_velocity}
           term: terrain
           frequency_hz: 50
