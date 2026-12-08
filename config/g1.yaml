@@ -235,7 +235,7 @@ perception:
   foothold_grid:
     type: height_map
     frame_id: torso_yaw
-    sim_body: torso_link
+    sim_site: torso_height_origin
     rows: 33
     cols: 21
     resolution_m: 0.05
@@ -249,9 +249,9 @@ perception:
     timeout_s: 0.2
   pelvis_velocity:
     type: body_linear_velocity
-    frame_id: pelvis
-    sim_body: pelvis
-    sim_fps: 50
+    frame_id: pelvis_com
+    sim_site: pelvis_com
+    sim_fps: 500
     endpoint: tcp://127.0.0.1:5573
     sim_endpoint: tcp://127.0.0.1:5573
     clock: robot
@@ -677,7 +677,7 @@ rl_policy:
         switch_group: full_body
         policy_switch: {transition_duration: 0.5}
         input_recovery: {balance_policy: stand, slow_after_s: 0.5, ramp_s: 1, timeout_s: 3}
-        model_path: policy/wys/policy_regions.onnx
+        model_path: policy/wys/policy_web.onnx
         model_io:
           inputs: [{name: obs, source: observation}]
           outputs: [{name: action, target: action}, {name: sampled_regions, target: expose}]
@@ -699,11 +699,9 @@ rl_policy:
           additional_streams: {odom_linear_velocity: perception.pelvis_velocity}
           term: terrain
           frequency_hz: 50
-          history_init: repeat_first
+          height_map: {unknown_fill_m: -0.76}
         observation:
           segment_0_terms: [odom_linear_velocity, ang_vel, gravity, command, dof_pos, dof_vel, last_action]
-          segment_0_mode: frame_history
-          segment_0_length: 2
           segment_1_terms: [terrain]
           strict_dim_check: true
           ang_vel_scale: 1
