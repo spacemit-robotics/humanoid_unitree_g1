@@ -66,7 +66,8 @@ class GamepadBindingsTest(unittest.TestCase):
     def test_catalog(self):
         catalog = self.config["rl_policy"]["onnx_infer"]
         mapped = {binding["value"] for binding in self.bindings if binding["operation"] == "policy"}
-        self.assertEqual(set(catalog["policy_names"]) - mapped, {"hiking"})
+        self.assertEqual(set(catalog["policy_names"]) - mapped, {"hiking", "watch_your_step"})
+        self.assertEqual(catalog["policies"]["watch_your_step"]["enabled_in"], ["sim"])
         self.assertTrue(mapped.issubset(catalog["policy_names"]))
         self.assertEqual(set(catalog["policies"]["hiking"].get("enabled_in", ["sim", "real"])), {"sim", "real"})
         self.assertEqual(len(mapped), 6)
@@ -76,7 +77,7 @@ class GamepadBindingsTest(unittest.TestCase):
             if "policy_actions" not in policy:
                 self.assertTrue(policy["model_path"].endswith(".onnx"))
             self.assertEqual(policy["switch_group"], "full_body")
-            if name not in ("stand", "walk_mjlab", "walk_rlgym", "hiking"):
+            if name not in ("stand", "walk_mjlab", "walk_rlgym", "hiking", "watch_your_step"):
                 self.assertEqual(policy["command"]["limits"], {"max_vx": 0, "max_vy": 0, "max_wz": 0})
         self.assertEqual(self.config["sonic_actions"]["action_names"],
                          ["standing", "slow_walk", "walk", "macarena",

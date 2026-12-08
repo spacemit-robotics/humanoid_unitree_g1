@@ -36,3 +36,5 @@ This product contains portions of the following third-party software:
 7. BONES-SEED (https://huggingface.co/datasets/bones-studio/seed)
    Motion Data by Bones Studio (https://bones.studio/).
    BONES Motion Capture Dataset License Agreement (https://bones.studio/info/seed-license).
+
+8. Watch Your Step (https://github.com/leggedrobotics/foothold-prediction-model)
