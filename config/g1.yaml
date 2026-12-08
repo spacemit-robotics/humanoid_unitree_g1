@@ -1458,7 +1458,7 @@ hmi:
 # Transport 模块参数（通信相关）
 # ============================================================
 transport:
-  type: "shm"  # 单机三进程；跨机时切换 udp 并填写对应地址
+  type: "shm"  # shm 仅限单机；udp 和 dds 可用于单机或跨机
 
   udp:  # UDP 通信专属参数
     driver_ip: "127.0.0.1"
@@ -1473,3 +1473,10 @@ transport:
     prefix: "g1"        # 通道：state / control / hmi / status
     capacity: 4         # 环形缓冲区槽位数
     slot_size: 4096     # 每个槽位大小（字节，需大于最大 packet）
+
+  dds:
+    implementation: "cyclonedds"  # cyclonedds 或 fastdds
+    prefix: "g1"                  # 各进程使用相同的话题前缀和域编号
+    domain_id: 42
+    interface: "127.0.0.1"        # 跨机时填写本机网卡的 IPv4 地址
+    peers: []                     # 默认自动发现；网络不支持组播时填写对端 IPv4 地址
