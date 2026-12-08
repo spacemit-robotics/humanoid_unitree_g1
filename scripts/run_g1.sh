@@ -11,6 +11,7 @@ usage() {
     echo "--stairs 使用 16 cm 直梯；--office 使用办公室三跑楼梯。场景不改变运控模型。"
 }
 
+LAUNCH_ARGS=("$@")
 MODE="${1:-}"
 case "$MODE" in
     --sim) TUI=yes ;;
@@ -187,7 +188,16 @@ start() {
     NAMES+=("$NAME")
 }
 check_children() {
-    local INDEX
+    local INDEX SCENE
+    if [[ "$MODE" == --sim && -s "$LOG_DIR/restart.scene" ]] &&
+        IFS= read -r SCENE < "$LOG_DIR/restart.scene"; then
+        if [[ "$SCENE" == *.xml && "$SCENE" != */* ]]; then
+            echo "重新启动仿真：$SCENE"
+            stop_children
+            export G1_SIM_RESTART_SCENE="$SCENE"
+            exec "$0" "${LAUNCH_ARGS[@]}" 7>&- 9>&-
+        fi
+    fi
     for INDEX in "${!PIDS[@]}"; do
         if ! kill -0 "${PIDS[$INDEX]}" 2>/dev/null; then
             FAILED_NAME="${NAMES[$INDEX]}"
@@ -212,7 +222,11 @@ while :; do
     mkfifo "$LOG_DIR/control.ready"
     exec 8<>"$LOG_DIR/control.ready"
     CONTROL_READY=no
-    start driver "$BIN/run_driver_g1.sh" "${DRIVER_ARGS[@]}" 8>&-
+    if [[ "$MODE" == --sim ]]; then
+        start driver env HUMANOID_SIM_RESTART_FILE="$LOG_DIR/restart.scene" "$BIN/run_driver_g1.sh" "${DRIVER_ARGS[@]}" 8>&-
+    else
+        start driver "$BIN/run_driver_g1.sh" "${DRIVER_ARGS[@]}" 8>&-
+    fi
     # Reopen the writer: control's O_NONBLOCK must not affect the parent's reader.
     start control env HUMANOID_STARTUP_READY_FD=8 "$BIN/run_control_g1.sh" 8>"$LOG_DIR/control.ready"
     start hmi "$BIN/run_hmi_g1.sh" "${HMI_ARGS[@]}" 8>&-

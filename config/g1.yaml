@@ -266,6 +266,7 @@ simulation:
 
     # 仿真时间参数
     scene_xml: "scene.xml"      # --stairs 选择 scene_hiking_stairs.xml
+    scene_files: [scene.xml, scene_hiking_stairs.xml, scene_office.xml, scene_rgbd.xml, scene_stairs.xml]
     sim_dt: 0.001               # 仿真时间步长（秒）
     viewer: true
 
