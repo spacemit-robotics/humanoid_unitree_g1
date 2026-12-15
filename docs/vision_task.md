@@ -26,6 +26,9 @@ SONIC v1.1 和 GR00T 的权重不在模型库中，`download_models_g1.sh` 不�
 | `--dex3` | `resources/xml/scene_dex3.xml` | 平地；G1 带 Dex3-1 灵巧手和头部相机 |
 | `--kitchen` | `resources/xml/scene_kitchen.xml` | 厨房，任务为打开面前的冰箱门；机器人同上 |
 
+这两个场景用启动选项选择：窗口里按 `Tab` 的场景菜单只在同一机器人模型、同一仿真步长的场景间
+切换，带手的模型和厨房场景的步长都与默认场景不同。按 `Backspace` 在当前场景重新启动。
+
 带手的机器人模型是 `resources/xml/g1_29dof_dex3_rev_1_0.xml`：身体 29 个关节与
 `g1_29dof_rev_1_0.xml` 相同，14 个手指关节在 `g1.yaml` 的 `robot_base.auxiliary_joints`
 中声明，每只手按 Dex3 电机顺序排列（thumb_0、thumb_1、thumb_2、index_0、index_1、
