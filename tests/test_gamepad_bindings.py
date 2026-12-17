@@ -66,7 +66,8 @@ class GamepadBindingsTest(unittest.TestCase):
     def test_catalog(self):
         catalog = self.config["rl_policy"]["onnx_infer"]
         mapped = {binding["value"] for binding in self.bindings if binding["operation"] == "policy"}
-        self.assertEqual(set(catalog["policy_names"]) - mapped, {"hiking"})
+        self.assertEqual(set(catalog["policy_names"]) - mapped, {"hiking", "watch_your_step"})
+        self.assertEqual(catalog["policies"]["watch_your_step"]["enabled_in"], ["sim"])
         self.assertTrue(mapped.issubset(catalog["policy_names"]))
         self.assertEqual(set(catalog["policies"]["hiking"].get("enabled_in", ["sim", "real"])), {"sim", "real"})
         self.assertEqual(len(mapped), 6)
@@ -76,11 +77,11 @@ class GamepadBindingsTest(unittest.TestCase):
             if "policy_actions" not in policy:
                 self.assertTrue(policy["model_path"].endswith(".onnx"))
             self.assertEqual(policy["switch_group"], "full_body")
-            if name not in ("stand", "walk_mjlab", "walk_rlgym", "hiking"):
+            if name not in ("stand", "walk_mjlab", "walk_rlgym", "hiking", "watch_your_step"):
                 self.assertEqual(policy["command"]["limits"], {"max_vx": 0, "max_vy": 0, "max_wz": 0})
         self.assertEqual(self.config["sonic_actions"]["action_names"],
                          ["standing", "slow_walk", "walk", "macarena",
-                          "handshake", "wave_high", "wave_chest", "blow_kiss", "clap_short",
+                          "handshake", "wave_high", "wave_chest", "blow_kiss", "clap_short", "greeting_sequence",
                           "rhythm_1", "rhythm_2", "rhythm_3", "rhythm_4",
                           "twist", "warm_up", "street", "charleston_2",
                           "tai_chi", "gangnam_style", "sakura_sway",
@@ -95,7 +96,10 @@ class GamepadBindingsTest(unittest.TestCase):
         self.assertNotIn("sonic_planner", catalog["policies"])
         sonic = catalog["policies"]["sonic"]
         normal = self.config["rl_policy"]["onnx_infer"]["policies"]["sonic"]
-        self.assertEqual(sonic, normal)
+        # RGBD simulation uses the portable decoder. The K3 decoder needs SpacemiT CPU ops.
+        self.assertEqual(normal["model_path"], "policy/sonic/model_decoder_fp16.onnx")
+        self.assertEqual(normal["policy_adapter"]["encoder"]["model_path"], "policy/sonic/model_encoder_routed.onnx")
+        self.assertEqual(sonic, {**normal, "model_path": "policy/sonic/model_decoder.onnx"})
         planners = [cfg["motion_planners"] for cfg in (self.config, config)]
         for group, speeds in zip(planners, [(0.6, 0.8), (0.3, 0.5)]):
             teleop = group["sonic_planner"]["command"].pop("teleop")
@@ -163,6 +167,7 @@ class GamepadBindingsTest(unittest.TestCase):
         self.assertEqual(catalog["action_names"],
                          ["sm_standby", "sm_walk", "sm_clap", "sm_point", "sm_dance", "sm_langzi_tiqiu",
                           "sm_handshake", "sm_wave_high", "sm_wave_chest", "sm_blow_kiss", "sm_clap_short",
+                          "sm_greeting_sequence",
                           "sm_rhythm_1", "sm_rhythm_2", "sm_rhythm_3", "sm_rhythm_4",
                           "sm_twist", "sm_warm_up", "sm_street", "sm_charleston_2",
                           "sm_tai_chi", "sm_gangnam_style", "sm_sakura_sway",
