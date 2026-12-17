@@ -64,7 +64,8 @@ int main(int argc, char **argv) {
         operator_service::Client client;
         std::string error;
         if (!client.Connect(connection, &error)) throw std::runtime_error(error);
-        Wait(client, 20, [](const auto &s) { return s.online && s.hmi_connected; });
+        // The kitchen can still be loading when the HMI comes online. Wait for the driver too.
+        Wait(client, 20, [](const auto &s) { return s.online && s.hmi_connected && s.environment == "sim"; });
         // The driver reports its MuJoCo backend and the operator catalog then
         // lists exactly the modes that simulation enables.
         std::vector<std::string> expected;
