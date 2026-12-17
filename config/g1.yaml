@@ -536,8 +536,8 @@ vla_runtime:
   state_timeout: 1.0
   model:
     backend: gr00t_n17
-    assets: policy/gr00t_n17/model
-    auxiliary: policy/gr00t_n17/auxiliary
+    assets: policy/gr00t_n17/model.gguf
+    auxiliary: policy/gr00t_n17/mmproj.gguf
   # 模型的状态分组；序号取 robot_base.joint_names 和 auxiliary_joints.names。
   state:
     - {name: left_leg, source: joint_pos, indices: [0, 1, 2, 3, 4, 5]}

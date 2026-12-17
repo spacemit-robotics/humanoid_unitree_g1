@@ -78,14 +78,15 @@ PC 额外安装 `libzmq3-dev libegl1-mesa-dev`。
 
 大脑进程 `vla_runtime`（GR00T N1.7）根据头部相机图像和任务指令，给“SONIC v1.1 运控”提供
 动作隐变量和 Dex3-1 手指目标。`--dex3` 选择带灵巧手和头部相机的平地场景，`--kitchen`
-选择厨房场景（需先用脚本生成）：
+选择厨房场景（需先用脚本生成）。PC 上可用已录制的动作段回放。
 
 ```bash
-output/staging/bin/run_g1.sh --sim --kitchen   # 终端 1：仿真、控制和 TUI
-output/staging/bin/run_vla_g1.sh               # 终端 2：大脑进程
+output/staging/bin/run_g1.sh --sim --kitchen                  # 终端 1
+output/staging/bin/run_vla_g1.sh --replay chunks.npz          # 终端 2
 ```
 
-模型放置、场景生成、跨机运行和操作步骤见 [视觉任务说明](docs/vision_task.md)。
+在线推理时在 K3 上放置配套的 `model.gguf` 和 `mmproj.gguf`，运行 `run_vla_g1.sh` 时省略
+`--replay chunks.npz`。模型下载、跨机配置和操作步骤见[视觉任务说明](docs/vision_task.md)。
 
 ## 快速开始
 

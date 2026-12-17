@@ -13,9 +13,16 @@
 | --- | --- |
 | `policy/sonic_v1_1/model_encoder_int8.onnx`、`model_decoder_int8.onnx` | SONIC v1.1 编码器和解码器，由 LocoManiLab 的 `external/g1_backend/checkpoints/sonic/v1_1/g1/` 中的模型做 INT8 动态量化得到，x86_64 和 K3 共用 |
 | `policy/sonic/standing/` | 待命参考，与 SONIC 运控共用 |
-| `policy/gr00t_n17/model/`、`policy/gr00t_n17/auxiliary/` | GR00T N1.7 的模型目录和辅助权重目录，格式见 `components/model_zoo/vla/README.md` |
+| `policy/gr00t_n17/model.gguf`、`policy/gr00t_n17/mmproj.gguf` | GR00T N1.7 配套的两个文件，分别对应 `vla_runtime.model.assets` 和 `auxiliary` |
 
-SONIC v1.1 和 GR00T 的权重不在模型库中，`download_models_g1.sh` 不下载，需自行放到上述路径。
+`download_models_g1.sh` 不下载这两套权重。单独准备 SONIC v1.1。在线推理还需将
+[GR00T N1.7 G1 模型包](https://archive.spacemit.com/spacemit-ai/model_zoo/vla/GR00T-N1.7-LocoManiLab-G1-GGUF.tar.gz)
+解压到运行 `vla_runtime` 的机型目录下的 `policy/`，保留包内的 `gr00t_n17/` 目录。
+两个文件须来自同一包。旧版 `model/` 和 `auxiliary/` 目录不能直接使用。回放无需 GR00T 权重。
+
+K3 上按 `components/model_zoo/vla/README.md` 安装配套的 `mtmd-vla.h`、`libmtmd.so` 和引擎依赖，
+依次在 `components/model_zoo/vla`、`application/native/humanoid_common` 和机型目录执行 `mm`。
+从旧版升级时一起更新运行库和机型配置。
 
 ## 场景
 
