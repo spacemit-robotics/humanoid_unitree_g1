@@ -37,6 +37,10 @@ BACKEND=$(awk '
     in_driver && $1 == "backend:" { gsub(/[" ]/, "", $2); print $2; exit }
 ' "$CONFIG")
 BACKEND="${BACKEND_OVERRIDE:-$BACKEND}"
+if [[ "$BACKEND" == mujoco && -n "${G1_SIM_RESTART_SCENE:-}" ]]; then
+    SCENE="$G1_SIM_RESTART_SCENE"
+    [[ "$SCENE" == *.xml && "$SCENE" != */* ]] || { echo "Invalid restart scene." >&2; exit 1; }
+fi
 if [[ -n "$BACKEND_OVERRIDE" ]]; then
     DRIVER_ARGS=(--backend "$BACKEND_OVERRIDE")
 fi

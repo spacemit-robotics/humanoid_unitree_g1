@@ -22,6 +22,7 @@ def main():
     parser.add_argument("--viewer", action="store_true")
     parser.add_argument("--policy-trace", action="store_true", help="Record model inputs and applied targets")
     parser.add_argument("--initial", help="Initial mode; defaults to the machine configuration")
+    parser.add_argument("--scene", help="Select an XML scene from the machine's resources/xml directory")
     parser.add_argument("--transition-duration", type=float, help="Override live handoff duration for comparison")
     parser.add_argument("--idle-policy", help="Override action-mode standby policy in the test copy")
     parser.add_argument("--no-lock-memory", action="store_true",
@@ -67,6 +68,11 @@ def main():
     config["robot_base"]["robot_dir"] = str(machine)
     config["driver"]["backend"] = "mujoco"
     config["simulation"]["mujoco"]["viewer"] = args.viewer
+    if args.scene:
+        if (Path(args.scene).name != args.scene or not args.scene.endswith(".xml")
+                or not (machine / "resources/xml" / args.scene).is_file()):
+            parser.error("Select a scene from resources/xml")
+        config["simulation"]["mujoco"]["scene_xml"] = args.scene
     config["rl_policy"]["onnx_infer"]["default_policy"] = args.initial
     if args.idle_policy:
         definitions = config["rl_policy"]["onnx_infer"]["policies"]

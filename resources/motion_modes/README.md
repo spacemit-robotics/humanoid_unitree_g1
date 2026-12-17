@@ -1,7 +1,7 @@
 # 运控模式与动作
 
-`config/g1.yaml` 的 `policy_names` 定义六个可选模式，默认常规运控（LocoMode）。
-舞蹈运控配置为 `enabled_in: [sim]`，只在仿真后端可选；实机上操作端不列出，control 拒绝切入。
+`config/g1.yaml` 的 `policy_names` 定义可选模式，默认常规运控（LocoMode）。
+舞蹈运控和地形运控（Watch Your Step）配置为 `enabled_in: [sim]`，只在仿真后端可选。
 底层模型与动作资源放在 `policy/`，不随源码提交；
 `download_models_g1.sh` 获取模型库中已发布的资源。
 
@@ -11,8 +11,10 @@
 | 常规运控（MJLab） | `walk_mjlab` | 零速站立，收到速度后行走 | 无 |
 | 常规运控（RL Gym） | `walk_rlgym` | 零速仍踏步，收到速度后行走 | 无 |
 | 舞蹈运控 | `dance_mode` | 使用 stand 站立待命 | 舞蹈、功夫、Dance 1、Packed、Jumps 1 |
-| SONIC 运控 | `sonic` | 使用中性姿态静态参考站立，等待动作请求或规划器启动 | 平稳站立、慢走、行走转身、玛卡莲娜舞、五个交互动作、律动 1～4；规划器“SONIC 规划行走” |
-| SuperMimic 运控 | `supermimic_mode` | 跟踪静态待命参考站立 | 走路、鼓掌、指向、闪身步、浪子踢球、五个交互动作、律动 1～4 |
+| SONIC 运控 | `sonic` | 使用中性姿态静态参考站立，等待动作请求或规划器启动 | 平稳站立、慢走、行走转身、玛卡莲娜舞、六个交互动作、律动 1～4；规划器“SONIC 规划行走” |
+| SuperMimic 运控 | `supermimic_mode` | 跟踪静态待命参考站立 | 走路、鼓掌、指向、闪身步、浪子踢球、六个交互动作、律动 1～4 |
+| 感知运控（Hiking） | `hiking` | 使用深度相机输入，按速度指令行走 | 无 |
+| 地形运控（Watch Your Step） | `watch_your_step` | 使用局部高程图和骨盆速度，窗口显示两个预测落脚采样区 | 无 |
 
 SONIC 和 SuperMimic 还可从动作列表点播扭扭舞、热身、街舞、查尔斯顿 2、太极、江南 Style、樱花胜利摇摆、迪斯科摇摆和复古扭步。其中热身、太极和江南 Style 仅在仿真中开放。
 
@@ -52,6 +54,7 @@ ProtoMotions 暂不提供模式入口和动作绑定，保留执行策略与资�
 | 胸前挥手 | `wave_chest` | `sm_wave_chest` | 6.6 秒 |
 | 飞吻 | `blow_kiss` | `sm_blow_kiss` | 7.0 秒 |
 | 鼓掌（短） | `clap_short` | `sm_clap_short` | 6.2 秒 |
+| 挥手鼓掌飞吻 | `greeting_sequence` | `sm_greeting_sequence` | 约 13.9 秒 |
 
 TUI 和网页从原有动作列表选择；现有手柄绑定不变。这些参考保持腿部站姿、加入上身动作，
 全身指令仍由跟踪模型输出，不使用上身电机直接接管。播放完成后回到待命姿态，也可按取消提前返回。

@@ -8,6 +8,7 @@
   "dance_mode.wav": "舞蹈运控",
   "sonic_mode.wav": "Sonic 运控",
   "sonic_planner_mode.wav": "Sonic 规划行走",
+  "bfm_stick.wav": "规划行走",
   "supermimic_mode.wav": "Super Mimic 运控",
   "hiking_mode.wav": "感知运控",
   "greeting_handshake.wav": "你好啊",

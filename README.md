@@ -21,6 +21,7 @@ Unitree G1 人形机器人应用包，29 自由度（腿 12 + 腰 3 + 臂 14）�
 | 舞蹈运控 | `dance_mode` | 仅仿真可用（`enabled_in: [sim]`）；进入后站立待命，从动作列表触发舞蹈、功夫、Dance 1、Packed、Jumps 1 |
 | SONIC 运控 | `sonic` | 播放参考动作，或启动“SONIC 规划行走”或“通用步态摇杆” |
 | 感知运控（Hiking） | `hiking` | SDK torso 相机深度经 ZMQ 输入；支持仿真和 RealSense 实机桥接 |
+| 地形运控（Watch Your Step） | `watch_your_step` | 仅仿真；使用局部高程图和骨盆线速度，MuJoCo 窗口显示地形与模型预测的两个落脚采样区 |
 | SuperMimic 运控 | `supermimic_mode` | 播放参考动作，或启动“通用步态摇杆” |
 
 ## Hiking 感知仿真
@@ -69,7 +70,9 @@ sudo apt install -y libeigen3-dev libyaml-cpp-dev spacemit-tcm pkg-config python
 仿真和实机的[通用步态摇杆](docs/gamepad.md#通用步态摇杆)共用 `policy/bfm_stick/gaits.npz` 和 `policy/bfm_stick/mocap_cycles.npz`。请将两份文件放在运行控制进程的设备上。
 
 SONIC 规划器在 K3 上使用支持显式算子的 SpaceMIT EP。请将配套的 `planner.onnx` 和 `planner.data` 放在 `policy/sonic/planner_explicit/`。
-`g1.yaml` 的 SONIC 使用 FP32 编码器 `model_encoder_routed.onnx` 和 K3 FP16 解码器 `model_decoder_fp16.onnx`。解码器需要 ORT 提供 `libonnxruntime_spacemit_cpu_ops.so`；纯 PC 推理时将 SONIC 的 `model_path` 指向同目录的 `model_decoder.onnx`。
+`g1.yaml` 和 `g1_rgbd.yaml` 的 SONIC 共用 FP32 编码器 `model_encoder_routed.onnx`。
+默认配置 `g1.yaml` 使用 K3 FP16 解码器 `model_decoder_fp16.onnx`，需要 ORT 提供 `libonnxruntime_spacemit_cpu_ops.so`。
+在 PC 上运行 SONIC 时，将该策略的 `model_path` 指向同目录的 `model_decoder.onnx`。RGBD 联合仿真配置 `g1_rgbd.yaml` 已使用这个 FP32 解码器。
 
 ### 构建编译
 
@@ -109,6 +112,8 @@ run_g1.sh --sim
 ```
 
 默认启动三个核心进程和 TUI；只启动核心进程加 `--no-tui`。用 `--stairs` 选择 16 cm 直梯，或用 `--office` 选择两层办公室。办公室从一层起步，楼梯分 13、6、9 级，两次平台均右转；每级高 16.5 cm、进深 26 cm、宽 1.1 m。场景不改变所选模型。
+
+在 MuJoCo 窗口按 `Tab` 打开场景列表，用上下键选择、回车切换，`Esc` 取消。热切换保留当前姿态、速度和运控；请在两个场景共有的地面切换。按 `Backspace` 会在当前场景出生点重新启动整套本地仿真，回到 `POWER_OFF`。
 仿真网页入口为 `http://127.0.0.1:8766/`，可与 TUI、手柄同时查看，控制权仍为单一持有者；手机连接方式见 [手机遥控](docs/phone_teleop.md)。
 
 **FSM 分终端启动**：

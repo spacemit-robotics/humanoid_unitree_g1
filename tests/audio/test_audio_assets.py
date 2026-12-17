@@ -42,14 +42,16 @@ class AudioAssetsTest(unittest.TestCase):
                 self.assertLess(max(abs(value) for value in samples), 30000)
 
     def test_event_catalog(self):
-        config = yaml.safe_load((PACKAGE / "config/g1.yaml").read_text())["audio_prompts"]
+        machine = yaml.safe_load((PACKAGE / "config/g1.yaml").read_text())
+        config = machine["audio_prompts"]
         clips = config["clips"]
         for silent in ("state.HOME", "state.ZERO", "state.RL", "state.SAFETY"):
             self.assertNotIn(silent, clips)
-        machine = yaml.safe_load((PACKAGE / "config/g1.yaml").read_text())
         catalog = machine["rl_policy"]["onnx_infer"]
+        # Watch runs only in simulation, where the launcher does not start operator_audio.
+        self.assertEqual(catalog["policies"]["watch_your_step"]["enabled_in"], ["sim"])
         self.assertEqual({key.removeprefix("policy.") for key in clips if key.startswith("policy.")},
-                         set(catalog["policy_names"]))
+                         set(catalog["policy_names"]) - {"watch_your_step"})
         self.assertEqual(clips["policy.hiking"], "hiking_mode.wav")
         rgbd = yaml.safe_load((PACKAGE / "config/g1_rgbd.yaml").read_text())
         expected = {"action.sm_clap": "greeting_clap.wav"}
