@@ -68,7 +68,9 @@ sudo apt install -y libeigen3-dev libyaml-cpp-dev spacemit-tcm pkg-config python
 安装 SpacemiT ONNX Runtime 的步骤见 SDK 中 `components/model_zoo/rl/README.md`；如需在 K3 显示仿真窗口，还需按 `components/simulation/mujoco/README.md` 准备图形依赖。
 
 SONIC 规划器在 K3 上使用支持显式算子的 SpaceMIT EP。请将配套的 `planner.onnx` 和 `planner.data` 放在 `policy/sonic/planner_explicit/`。
-`g1.yaml` 的 SONIC 使用 FP32 编码器 `model_encoder_routed.onnx` 和 K3 FP16 解码器 `model_decoder_fp16.onnx`。解码器需要 ORT 提供 `libonnxruntime_spacemit_cpu_ops.so`；纯 PC 推理时将 SONIC 的 `model_path` 指向同目录的 `model_decoder.onnx`。
+`g1.yaml` 和 `g1_rgbd.yaml` 的 SONIC 共用 FP32 编码器 `model_encoder_routed.onnx`。
+默认配置 `g1.yaml` 使用 K3 FP16 解码器 `model_decoder_fp16.onnx`，需要 ORT 提供 `libonnxruntime_spacemit_cpu_ops.so`。
+在 PC 上运行 SONIC 时，将该策略的 `model_path` 指向同目录的 `model_decoder.onnx`。RGBD 联合仿真配置 `g1_rgbd.yaml` 已使用这个 FP32 解码器。
 
 ### 构建编译
 
