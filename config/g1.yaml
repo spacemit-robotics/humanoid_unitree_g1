@@ -124,6 +124,8 @@ operator_gamepad:
     - {buttons: [LT, B], operation: policy, value: walk_mjlab, hold_ms: 1000}
     - {buttons: [LT, X], operation: policy, value: dance_mode, hold_ms: 1000}
     - {buttons: [LT, Y], operation: policy, value: sonic, hold_ms: 1000}
+    - {buttons: [LT, L3], operation: planner, value: bfm_stick, hold_ms: 1000, policy: sonic}
+    - {buttons: [LT, L3], operation: planner, value: bfm_stick, hold_ms: 1000, policy: supermimic_mode}
     - {buttons: [LT, UP], operation: planner, value: sonic_planner, hold_ms: 1000, policy: sonic}
     - {buttons: [LEFT], operation: planner_preset, value: previous, trigger: tap, policy: sonic}
     - {buttons: [RIGHT], operation: planner_preset, value: next, trigger: tap, policy: sonic}
@@ -143,6 +145,7 @@ operator_gamepad:
     - {buttons: [Y], operation: preset, value: toggle, trigger: tap, policy: walk_mjlab}
     - {buttons: [Y], operation: preset, value: toggle, trigger: tap, policy: walk_rlgym}
     - {buttons: [Y], operation: preset, value: toggle, trigger: tap, policy: sonic}
+    - {buttons: [Y], operation: preset, value: toggle, trigger: tap, policy: supermimic_mode}
     - {buttons: [RT, A], operation: action, value: standing, hold_ms: 1000, policy: sonic}
     - {buttons: [RT, B], operation: action, value: walk, hold_ms: 1000, policy: sonic}
     - {buttons: [RT, X], operation: action, value: macarena, hold_ms: 1000, policy: sonic}
@@ -171,6 +174,7 @@ audio_prompts:
     policy.dance_mode: dance_mode.wav
     policy.sonic: sonic_mode.wav
     planner.sonic_planner: sonic_planner_mode.wav
+    planner.bfm_stick: bfm_stick.wav
     policy.supermimic_mode: supermimic_mode.wav
     policy.hiking: hiking_mode.wav
     action.handshake: greeting_handshake.wav
@@ -367,6 +371,17 @@ behavior_manager:
 # 跟踪类策略在 policy_adapter.planners 中列出可用的规划器；进入 RL 后由操作端启动、停止。
 # 规划器运行期间速度指令交给它，范围取这里的 command.limits。
 motion_planners:
+  bfm_stick:
+    type: code_driven_action_planner
+    display_name: 通用步态摇杆
+    category: realtime
+    gait_library: policy/bfm_stick/gaits.npz
+    cycle_library: policy/bfm_stick/mocap_cycles.npz
+    arm_joints: [15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28]
+    command:
+      limits: {min_vx: -0.65, max_vx: 1.2, max_vy: 0.55, max_wz: 1.4}
+      teleop: {slow_limits: [0.6, 0.35, 0.7], fast_limits: [1.2, 0.55, 1.4]}
+      smoothing: true
   sonic_planner:
     display_name: SONIC 规划行走
     type: sonic_planner
@@ -1345,7 +1360,7 @@ rl_policy:
             latent_dim: 64
             runtime: *g1_cpu_runtime
           catalog: sonic_actions
-          planners: [sonic_planner]
+          planners: [sonic_planner, bfm_stick]
           reference_file: "policy/sonic/standing"
           motion_fps: 50
           future_frames: 10
@@ -1407,6 +1422,7 @@ rl_policy:
         policy_adapter:
           type: supermimic
           catalog: supermimic_actions
+          planners: [bfm_stick]
           anchor_body_index: 0
         command:
           init: [0.0, 0.0, 0.0]

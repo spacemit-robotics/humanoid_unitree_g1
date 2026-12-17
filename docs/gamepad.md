@@ -30,6 +30,7 @@ RT+动作键使用过后，松开动作键但仍按住 RT，不会补发取消�
 | LT + X | 长按 1 秒 | 选择舞蹈运控，进入后站立等待动作；仅仿真可用，实机上请求被拒绝 |
 | LT + Y/↓ | 长按 1 秒 | 分别选择 SONIC 运控／常规运控（RL Gym） |
 | LT + ↑ | 长按 1 秒 | SONIC 运控：启动“SONIC 规划行走”规划器，进入运行时短震一次 |
+| LT + L3（按下左摇杆） | 长按 1 秒 | 在 SONIC 或 SuperMimic 运控中启动“通用步态摇杆” |
 | ← / → | 点按 | SONIC 规划器运行时：上一个／下一个走法 |
 | ↑ / ↓ | 点按 | 原地下蹲时：身体目标高度升／降 10 cm；默认 40 cm |
 | LT + ← | 长按 1 秒 | 选择 SuperMimic 运控，进入后站立等待动作 |
@@ -37,7 +38,7 @@ RT+动作键使用过后，松开动作键但仍按住 RT，不会补发取消�
 | RT + X/Y/↑ | 长按 1 秒 | 舞蹈运控：分别触发 Dance 1／Packed／Jumps 1 |
 | RT + A/B/X | 长按 1 秒 | SONIC 运控：分别触发平稳站立／行走转身／玛卡莲娜舞 |
 | RT + ↑ | 长按 1 秒 | SONIC 运控：慢走，起步后向前四步并停稳 |
-| Y | 点按 | 常规运控（MJLab／RL Gym）、SONIC 运控（规划器运行时）：慢速／快速切换 |
+| Y | 点按 | 在常规运控（MJLab／RL Gym）或 SONIC、SuperMimic 的规划器运行时切换慢速／快速 |
 | RT + A/B/X/Y | 长按 1 秒 | SuperMimic 运控：分别触发走路／鼓掌／指向／闪身步 |
 | RT | 长按 1 秒 | 取消当前动作，交接回本模式待命，不退出 RL；规划器准备或运行时改为停止规划器 |
 
@@ -54,7 +55,7 @@ SONIC 规划行走保持慢档前进 0.6、快档 0.8 m/s；倒退、横移 0.3 
 速度配置依据与完整参数表见[手机遥控](phone_teleop.md)。
 各策略的 `command.limits` 同时约束手柄、网页与 TUI。
 使用配置的加减速度平滑；舞蹈、SONIC 和 SuperMimic 参考动作播放不接受移动速度。
-SONIC 运控启动规划器并进入运行后接收摇杆速度，经规划器生成连续参考动作；规划器加载、
+SONIC 和 SuperMimic 运控启动规划器并进入运行后接收摇杆速度，经规划器生成连续参考动作；规划器加载、
 预热期间和未启动时摇杆不产生移动。停止规划器后回到站立待命，可再触发目录动作。
 LocoMode 沿用 `stand` 策略键和模型路径，支持站走，不再限制为零速度。
 
@@ -94,3 +95,43 @@ dry-run 不连接 HMI、不发控制命令或震动。用 `--policy dance_mode`�
 安装器提供精确匹配 `054c:09cc` 的 hidraw 规则，授予 input 组写权限；
 接口不可用时只关闭震动，不中断控制输入。协议定义参考
 [Linux hid-playstation](https://github.com/torvalds/linux/blob/master/drivers/hid/hid-playstation.c)。
+
+
+### 通用步态摇杆
+
+默认配置 `config/g1.yaml` 在实机和仿真中都提供该规划器。请在控制进程所在设备的机型目录下准备 `policy/bfm_stick/gaits.npz` 和 `policy/bfm_stick/mocap_cycles.npz`。
+
+- 实机使用常规 G1 实机服务和板端模型。
+- PC 仿真从 SDK 根目录执行 `source build/envsetup.sh`，再执行 `bash application/native/humanoid_unitree_g1/scripts/run_bfm_stick_sim.sh`。该入口在仿真配置副本中使用 FP32 SONIC 解码器，网页地址为 http://127.0.0.1:8766/ 。
+
+在网页接管并进入 RL，选择 SONIC 或 SuperMimic，应用后在「动作规划器」选「通用步态摇杆」、点「启动」。
+实体手柄在这两个模式下长按 LT + L3 一秒启动，Y 切慢／快档。左杆平移、右杆左右转向，两个杆可组合。网页可用双摇杆，键盘用 W/A/S/D 配合 J/L。停止规划器后可点播目录动作。
+
+比较两种跟踪器时，在平地依次试轻推到满推、前进带转向、斜前／斜后、纯侧移、原地转、掉头、短点、松杆和连续反向。在「常规运控（MJLab）」中用相同杆量作手感对照。摇杆上限由各策略配置，界面会显示当前采用的速度。
+
+机型资产 `policy/bfm_stick/gaits.npz` 由 `scripts/prepare_bfm_gaits.py` 从 LoCoFT 的 `g1_loco_mix_v1.tar.gz` 和 BONES G1 120 Hz CSV 生成。额外动作来自 BONES 查看器的 G1 CSV 接口，名称如下，导出同时生成左右镜像：
+
+```text
+idle_turn_270_R_001__A265
+idle_turn_360_R_001__A255
+neutral_turning_around_R_001__A097
+turn_walk_270_001__A049
+walk_arc_cw_loop_R_normal_pace_001__A443
+walk_ff_loop_225_R_001__A234
+walk_ff_loop_270_R_001__A234
+walk_ff_loop_315_R_001__A234
+walk_ff_loop_360_R_001__A265
+walk_sideway_045_loop_001__A021
+```
+
+这 45 个条目包含续训包中的 20 条 BONES-SEED、5 条 LAFAN1，以及另外挑选的 10 条 BONES-SEED G1 动作和它们的 10 条镜像。斜向、弧线等组合指令会从中匹配参考。
+
+前进、后退、纯横移、原地转使用 `policy/bfm_stick/mocap_cycles.npz` 的 12 个循环。慢速和中速前进分别截取 SONIC「行走转身」A428 中的一个完整步态周期，保留原有摆臂和躯干运动。快速前进取 BONES A443，后退取 A021。横移取真人侧步 A028／A072，原地转取 A067／A148；左右方向由同一段动捕镜像生成。左杆定平移，右杆定转向，松杆沿用规划器的减速收步。在同一次仿真中切换 SONIC 和 SuperMimic，可以用相同的参考比较两个策略。
+
+在机型目录重建真人周期库：
+
+```bash
+/usr/bin/python3 scripts/prepare_bfm_human_cycles.py policy/bfm_stick/sources policy/bfm_stick/mocap_cycles.npz
+```
+
+输入包括上面的 45 条库、SDK 的 A428 动作目录，以及 BONES G1 查看器的四个 120 Hz CSV。文件名和裁剪帧在生成脚本中，帧号按转换后的 50 Hz 计算。上版对照保留在 `policy/bfm_stick/cycles.npz`：前进／后退来自 BONES，横移和原地转来自本机 `walk_mjlab` 仿真。规划器分支和过渡时序见 Common 的 `src/behavior_manager/motion_planner/README.md`。

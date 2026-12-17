@@ -82,7 +82,7 @@ class PolicyTargetLimitsTest(unittest.TestCase):
                 observation = self.policies[name]["observation"]
                 self.assertEqual(observation["segment_0_terms"], ["sonic_latent"])
                 self.assertEqual(observation["segment_1_length"], 10)
-        self.assertEqual(self.policies["sonic"]["policy_adapter"]["planners"], ["sonic_planner"])
+        self.assertEqual(self.policies["sonic"]["policy_adapter"]["planners"], ["sonic_planner", "bfm_stick"])
         planner = self.config["motion_planners"]["sonic_planner"]
         self.assertEqual(planner.get("thread", "motion_planner"), "motion_planner")
         self.assertEqual(planner_cpus, {0})

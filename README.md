@@ -19,10 +19,10 @@ Unitree G1 人形机器人应用包，29 自由度（腿 12 + 腰 3 + 臂 14）�
 | 常规运控（MJLab） | `walk_mjlab` | 29 轴行走，零命令站立 |
 | 常规运控（RL Gym） | `walk_rlgym` | 12 轴腿部策略，上身保持准备姿态；零速仍有步态相位 |
 | 舞蹈运控 | `dance_mode` | 仅仿真可用（`enabled_in: [sim]`）；进入后站立待命，从动作列表触发舞蹈、功夫、Dance 1、Packed、Jumps 1 |
-| SONIC 运控 | `sonic` | 站立待命；按动作列表播放参考动作，或启动“SONIC 规划行走”规划器后用速度指令行走 |
+| SONIC 运控 | `sonic` | 播放参考动作，或启动“SONIC 规划行走”或“通用步态摇杆” |
 | 感知运控（Hiking） | `hiking` | SDK torso 相机深度经 ZMQ 输入；支持仿真和 RealSense 实机桥接 |
 | 地形运控（Watch Your Step） | `watch_your_step` | 仅仿真；使用局部高程图和骨盆线速度，MuJoCo 窗口显示地形与模型预测的两个落脚采样区 |
-| SuperMimic 运控 | `supermimic_mode` | 站立待命；按动作列表播放参考动作 |
+| SuperMimic 运控 | `supermimic_mode` | 播放参考动作，或启动“通用步态摇杆” |
 
 ## Hiking 感知仿真
 
@@ -66,6 +66,8 @@ sudo apt install -y libeigen3-dev libyaml-cpp-dev spacemit-tcm pkg-config python
 ```
 
 安装 SpacemiT ONNX Runtime 的步骤见 SDK 中 `components/model_zoo/rl/README.md`；如需在 K3 显示仿真窗口，还需按 `components/simulation/mujoco/README.md` 准备图形依赖。
+
+仿真和实机的[通用步态摇杆](docs/gamepad.md#通用步态摇杆)共用 `policy/bfm_stick/gaits.npz` 和 `policy/bfm_stick/mocap_cycles.npz`。请将两份文件放在运行控制进程的设备上。
 
 SONIC 规划器在 K3 上使用支持显式算子的 SpaceMIT EP。请将配套的 `planner.onnx` 和 `planner.data` 放在 `policy/sonic/planner_explicit/`。
 `g1.yaml` 和 `g1_rgbd.yaml` 的 SONIC 共用 FP32 编码器 `model_encoder_routed.onnx`。
@@ -185,7 +187,7 @@ run_g1.sh --real --tui
 | RL 控制不稳定 / 立即摔倒 | 在可靠支撑下检查关节顺序、零位、IMU 方向，以及模型配套的观测、动作尺度和增益 |
 | 选择舞蹈运控后没有跳舞 | 该模式先站立待命，需在动作列表中触发具体动作 |
 | 实机的模式列表中没有舞蹈运控 | 该模式配置为 `enabled_in: [sim]`，只在仿真后端列出 |
-| SONIC 运控中推摇杆不走 | 先在规划器面板（TUI 按 `N`，手柄 LT+↑）启动“SONIC 规划行走”，状态变为运行中后再给速度 |
+| SONIC 或 SuperMimic 运控中推摇杆不走 | 长按 LT + L3 一秒启动“通用步态摇杆”，进入运行状态后再推杆。SONIC 也可用 LT + ↑ 启动“SONIC 规划行走” |
 
 ## 版本与发布
 

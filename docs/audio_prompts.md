@@ -21,6 +21,7 @@
 | 进入或切换到舞蹈运控 | 舞蹈运控 |
 | 进入或切换到 SONIC 运控 | Sonic 运控 |
 | SONIC 规划行走规划器进入运行、开始接收速度 | Sonic 规划行走 |
+| SONIC 或 SuperMimic 的通用步态摇杆进入运行 | 规划行走 |
 | 进入或切换到 SuperMimic 运控 | Super Mimic 运控 |
 | 进入或切换到 Hiking 运控 | 感知运控 |
 | Sonic / SuperMimic 开始握手 | 你好啊 |
