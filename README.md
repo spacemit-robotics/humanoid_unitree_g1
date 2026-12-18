@@ -23,6 +23,7 @@ Unitree G1 人形机器人应用包，29 自由度（腿 12 + 腰 3 + 臂 14）�
 | 感知运控（Hiking） | `hiking` | SDK torso 相机深度经 ZMQ 输入；支持仿真和 RealSense 实机桥接 |
 | 地形运控（Watch Your Step） | `watch_your_step` | 仅仿真；使用局部高程图和骨盆线速度，MuJoCo 窗口显示地形与模型预测的两个落脚采样区 |
 | SuperMimic 运控 | `supermimic_mode` | 播放参考动作，或启动“通用步态摇杆” |
+| [BFM-Zero 运控](docs/bfm_zero_sim.md) | `bfm_zero` | 支持通用步态摇杆，实机菜单 17 项，仿真 18 项。仰卧仅限仿真 |
 
 ## Hiking 感知仿真
 
@@ -99,6 +100,7 @@ download_models_g1.sh
 
 `policy/` 不纳入 Git。脚本只从 SpacemiT 模型库下载已发布资源，并保留目录层级，不单独访问上游模型网站。所选模式的模型与参考动作路径以 `config/g1.yaml` 为准，资源清单见 [运控与动作说明](resources/motion_modes/README.md)。
 
+BFM-Zero 的模型、编码器和动作向量按[资源准备说明](docs/bfm_zero_sim.md)单独准备。
 模型缺失时先补齐对应资源，不要替换成其他模型而沿用当前观测、增益和动作尺度。实机还需配套的腰踝标定数据，准备方式见 [硬件接入](docs/hardware.md)。
 
 ### 运行示例
@@ -187,7 +189,7 @@ run_g1.sh --real --tui
 | RL 控制不稳定 / 立即摔倒 | 在可靠支撑下检查关节顺序、零位、IMU 方向，以及模型配套的观测、动作尺度和增益 |
 | 选择舞蹈运控后没有跳舞 | 该模式先站立待命，需在动作列表中触发具体动作 |
 | 实机的模式列表中没有舞蹈运控 | 该模式配置为 `enabled_in: [sim]`，只在仿真后端列出 |
-| SONIC 或 SuperMimic 运控中推摇杆不走 | 长按 LT + L3 一秒启动“通用步态摇杆”，进入运行状态后再推杆。SONIC 也可用 LT + ↑ 启动“SONIC 规划行走” |
+| SONIC、SuperMimic 或 BFM-Zero 运控中推摇杆不走 | 长按 LT + L3 一秒启动“通用步态摇杆”，进入运行状态后再推杆。SONIC 也可用 LT + ↑ 启动“SONIC 规划行走” |
 
 ## 版本与发布
 

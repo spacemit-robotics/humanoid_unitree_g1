@@ -45,7 +45,11 @@ if name == "run_driver_g1.sh":
         while not (root / "fail_runtime").exists():
             time.sleep(0.02)
         sys.exit(75)
-elif name == "run_control_g1.sh":
+elif name in ("run_control_g1.sh", "control_runtime"):
+    if case == "bfm_profile":
+        assert Path(sys.argv[1]) == root / "int8/g1.yaml"
+        assert os.environ["GOMP_CPU_AFFINITY"] == "7 4" and os.environ["OMP_NUM_THREADS"] == "2"
+        assert os.environ["LD_LIBRARY_PATH"].split(os.pathsep)[0] == str(root / "int8")
     ready_fd = int(os.environ["HUMANOID_STARTUP_READY_FD"])
     fcntl.fcntl(ready_fd, fcntl.F_SETFL, fcntl.fcntl(ready_fd, fcntl.F_GETFL) | os.O_NONBLOCK)
     while not (root / "hardware.ready").exists():
@@ -100,6 +104,10 @@ class StartupTest(unittest.TestCase):
                            XDG_STATE_HOME=str(self.root / "state"), TEST_CASE=case,
                            G1_STARTUP_TIMEOUT_S=str(timeout),
                            PATH=str(self.root / "output/staging/bin") + os.pathsep + os.environ["PATH"])
+        environment.pop("G1_BFM_ZERO_K3", None)
+        if case == "bfm_profile":
+            environment.pop("G1_CONFIG")
+            environment["G1_BFM_ZERO_K3"] = str(self.root / "int8")
         self.process = subprocess.Popen(  # noqa: S603
             ["bash", str(PACKAGE / "scripts/run_g1.sh"), "--real", "--no-tui"],
             env=environment, stdin=subprocess.DEVNULL, stdout=self.log,
@@ -123,6 +131,24 @@ class StartupTest(unittest.TestCase):
 
     def attempts(self):
         return int((self.root / "attempts").read_text(encoding="utf-8"))
+
+    def test_bfm_k3_profile(self):
+        profile = self.root / "int8"
+        profile.mkdir()
+        shutil.copyfile(self.config, profile / "g1.yaml")
+        (profile / "tiled.onnx").write_bytes(b"test")
+        (profile / "libonnxruntime_spacemit_cpu_ops.so").write_bytes(b"test")
+        binary = self.root / "output/staging/bin"
+        (binary / "control_runtime").unlink()
+        (binary / "run_control_g1.sh").rename(binary / "control_runtime")
+        shutil.copy(PACKAGE / "scripts/run_control_g1.sh", binary)
+        self.start("bfm_profile")
+        self.wait_for(self.ready)
+
+    def test_bfm_incomplete_profile_stops_before_driver(self):
+        self.start("bfm_profile")
+        self.assertEqual(self.process.wait(timeout=5), 1)
+        self.assertFalse((self.root / "hardware.ready").exists())
 
     def test_initialization_failure_retries(self):
         self.start("retry")

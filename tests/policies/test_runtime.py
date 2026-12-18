@@ -16,7 +16,7 @@ import time
 import yaml
 
 
-def main():
+def main(argv=None):
     """Generate a private simulation configuration and exercise the operator API."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--viewer", action="store_true")
@@ -28,15 +28,19 @@ def main():
     parser.add_argument("--no-lock-memory", action="store_true",
                         help="Disable thread memory locking in the test copy (hosts with a low RLIMIT_MEMLOCK)")
     parser.add_argument("--policies", nargs="*", default=["stand", "walk_mjlab", "walk_rlgym", "walk_mjlab"])
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     machine = Path(__file__).resolve().parents[2]
     sdk = machine.parents[2]
+    profile = os.environ.get("G1_BFM_ZERO_K3")
+    if profile and os.environ.get("G1_CONFIG"):
+        parser.error("G1_BFM_ZERO_K3 and G1_CONFIG are mutually exclusive")
+    source = Path(profile) / "g1.yaml" if profile else Path(os.environ.get("G1_CONFIG") or machine / "config/g1.yaml")
+    config = yaml.safe_load(source.read_text())
     build = sdk / "output/build/g1_policy_tests"
     subprocess.run(["cmake", "-S", str(Path(__file__).parent), "-B", str(build)], check=True)
     subprocess.run(["cmake", "--build", str(build), "-j4"], check=True)
     output = sdk / "output" / f"g1_policy_sim_{datetime.now():%Y%m%d_%H%M%S}_{os.getpid()}"
     output.mkdir(exist_ok=False)
-    config = yaml.safe_load(Path(os.environ.get("G1_CONFIG", machine / "config/g1.yaml")).read_text())
     args.initial = args.initial or config["rl_policy"]["onnx_infer"]["default_policy"]
     available = config["rl_policy"]["onnx_infer"]["policy_names"]
     if args.initial not in available:
@@ -99,11 +103,18 @@ def main():
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
         config["operator_service"]["port"] = probe.getsockname()[1]
-    config_path = output / "sim.yaml"
+    environment = dict(os.environ, SDK_ROOT=str(sdk), XDG_STATE_HOME=str(output / "state"))
+    if profile:
+        # Keep the SDK launcher's K3 path, including its control-only OpenMP settings.
+        for name in ("tiled.onnx", "libonnxruntime_spacemit_cpu_ops.so"):
+            (output / name).symlink_to((source.parent / name).resolve(strict=True))
+        config_path = output / "g1.yaml"
+        environment["G1_BFM_ZERO_K3"] = str(output)
+    else:
+        config_path = output / "sim.yaml"
+        environment["G1_CONFIG"] = str(config_path)
     config_path.write_text(yaml.safe_dump(config, sort_keys=False))
     connection = output / "state/humanoid-operator/g1/connection.json"
-    environment = dict(os.environ, SDK_ROOT=str(sdk), G1_CONFIG=str(config_path),
-                       XDG_STATE_HOME=str(output / "state"))
     print(f"Simulation logs: {output}", flush=True)
     with (output / "launcher.log").open("wb") as log:
         process = subprocess.Popen(  # noqa: S603
@@ -127,6 +138,7 @@ def main():
             except subprocess.TimeoutExpired:
                 os.killpg(process.pid, signal.SIGKILL)
                 process.wait()
+    return output
 
 
 if __name__ == "__main__":

@@ -56,6 +56,14 @@ if [[ -z "${SDK_ROOT:-}" ]]; then
 fi
 export SDK_ROOT
 BIN="$SDK_ROOT/output/staging/bin"
+if [[ -n "${G1_BFM_ZERO_K3:-}" ]]; then
+    if [[ -n "${G1_CONFIG:-}" || ! -s "$G1_BFM_ZERO_K3/g1.yaml" ||
+        ! -s "$G1_BFM_ZERO_K3/tiled.onnx" || ! -s "$G1_BFM_ZERO_K3/libonnxruntime_spacemit_cpu_ops.so" ]]; then
+        echo "K3 BFM-Zero 需要完整运行包，不能与 G1_CONFIG 同时指定。" >&2
+        exit 1
+    fi
+    G1_CONFIG="$G1_BFM_ZERO_K3/g1.yaml"
+fi
 CONFIG=$(readlink -f "${G1_CONFIG:-$SDK_ROOT/application/native/humanoid_unitree_g1/config/g1.yaml}")
 export G1_CONFIG="$CONFIG"
 for NAME in driver control hmi; do

@@ -21,9 +21,10 @@
 | 进入或切换到舞蹈运控 | 舞蹈运控 |
 | 进入或切换到 SONIC 运控 | Sonic 运控 |
 | SONIC 规划行走规划器进入运行、开始接收速度 | Sonic 规划行走 |
-| SONIC 或 SuperMimic 的通用步态摇杆进入运行 | 规划行走 |
+| SONIC、SuperMimic 或 BFM-Zero 的通用步态摇杆进入运行 | 规划行走 |
 | 进入或切换到 SuperMimic 运控 | Super Mimic 运控 |
 | 进入或切换到 Hiking 运控 | 感知运控 |
+| 进入或切换到 BFM-Zero 运控 | BFM Zero |
 | Sonic / SuperMimic 开始握手 | 你好啊 |
 | 高举挥手 / 胸前挥手 | 大家好啊 / 很高兴见到你 |
 | 飞吻 / 鼓掌 | 送你一个飞吻 / 太棒了 |
@@ -31,7 +32,7 @@
 | 新的控制故障锁存；未清除时每 15 秒重复 | 程序出现故障 |
 
 HOME、ZERO 不播；进入 RL 播实际启用的运控模式，不另播状态名称。
-Sonic、Super Mimic 按英文单词发音，其余文案读中文。
+Sonic、Super Mimic 和 Zero 按英文单词发音，BFM 逐字母读出。
 三套常规运控共用文案，具体策略仍由界面显示。ProtoMotions 不在当前可选列表中。
 其余动作不播提示音，默认不播放动作配乐。
 只选择策略、模型准备中、切换被拒绝、同一状态重复上报均不播。

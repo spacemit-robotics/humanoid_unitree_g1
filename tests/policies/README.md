@@ -12,9 +12,25 @@ output/build/g1_policy_tests/test_policy_catalog application/native/humanoid_uni
 ```
 
 逐个加载配置中的 ONNX，按各自的观测、动作映射和参考协议推理，检查维度和有限数值。
-该测试不包含物理仿真。
+BFM-Zero 还检查仿真和实机菜单、动作计时、保持和取消。该测试不包含物理仿真。
 
 ## 三进程仿真
+
+准备好 [BFM-Zero 编码器与步态库](../../docs/bfm_zero_sim.md#通用步态摇杆) 后，
+运行 `python3 -B application/native/humanoid_unitree_g1/tests/policies/test_bfm_stick.py`。
+它通过操作端启动规划器，检查四种杆量指令的运动方向、松杆后的位移和转角、
+停止规划器后的目录动作以及切回站立策略。直行 8 秒至少前进 3 m，途中侧偏不超过 45 cm，
+结束时侧偏不超过 35 cm 且不超过前进距离的 10%，航向偏差不超过 15°，停稳后不超过 10°。
+
+在 K3 上测试双核 INT8 时，先准备[本机运行包](../../docs/bfm_zero_sim.md)，不要同时设置 `G1_CONFIG`。
+测试在独立目录生成仿真配置并链接模型和算子库，沿用 `run_g1.sh` 的控制进程绑核设置。
+以下命令假设运行包位于 SDK 的 `output/bfm-zero-k3` 目录。
+
+```bash
+G1_BFM_ZERO_K3="$PWD/output/bfm-zero-k3" python3 -B application/native/humanoid_unitree_g1/tests/policies/test_bfm_stick.py
+```
+
+其他策略也可以单独运行三进程仿真。
 
 ```bash
 python3 -B application/native/humanoid_unitree_g1/tests/policies/test_runtime.py
