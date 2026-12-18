@@ -4,6 +4,7 @@
 """Exercise startup retries with fake processes; never open hardware devices."""
 
 import os
+import platform
 import re
 import shutil
 from pathlib import Path
@@ -12,6 +13,8 @@ import subprocess
 import tempfile
 import time
 import unittest
+
+import yaml
 
 PACKAGE = Path(__file__).resolve().parents[2]
 FAKE_RUNTIME = r'''#!/usr/bin/env python3
@@ -95,13 +98,13 @@ class StartupTest(unittest.TestCase):
         self.process = None
         self.addCleanup(self.stop)
 
-    def start(self, case, timeout=12):
+    def start(self, case, timeout=12, mode="--real"):
         environment = dict(os.environ, SDK_ROOT=str(self.root), G1_CONFIG=str(self.config),
                            XDG_STATE_HOME=str(self.root / "state"), TEST_CASE=case,
                            G1_STARTUP_TIMEOUT_S=str(timeout),
                            PATH=str(self.root / "output/staging/bin") + os.pathsep + os.environ["PATH"])
         self.process = subprocess.Popen(  # noqa: S603
-            ["bash", str(PACKAGE / "scripts/run_g1.sh"), "--real", "--no-tui"],
+            ["bash", str(PACKAGE / "scripts/run_g1.sh"), mode, "--no-tui"],
             env=environment, stdin=subprocess.DEVNULL, stdout=self.log,
             stderr=subprocess.STDOUT, start_new_session=True)
 
@@ -123,6 +126,36 @@ class StartupTest(unittest.TestCase):
 
     def attempts(self):
         return int((self.root / "attempts").read_text(encoding="utf-8"))
+
+    def test_k3_default_control(self):
+        config = PACKAGE / "config/g1.yaml"
+        binary = self.root / "output/staging/bin"
+        (binary / "control_runtime").unlink()
+        (binary / "control_runtime").write_text('#!/bin/bash\necho "$1 $OMP_NUM_THREADS $GOMP_CPU_AFFINITY"\n')
+        (binary / "control_runtime").chmod(0o755)
+        (binary / "uname").write_text("#!/bin/bash\necho riscv64\n")
+        (binary / "uname").chmod(0o755)
+        environment = {"PATH": f"{binary}:{os.environ['PATH']}", "SDK_ROOT": str(self.root),
+                       "G1_CONFIG": str(config)}
+        result = subprocess.check_output(  # noqa: S603
+            ["bash", str(PACKAGE / "scripts/run_control_g1.sh")], env=environment, text=True)
+        self.assertEqual(result.strip(), f"{config} 2 7 4")
+
+    @unittest.skipUnless(platform.machine() == "x86_64", "PC simulation only")
+    def test_pc_simulation_keeps_the_hardware_config(self):
+        config = yaml.safe_load((PACKAGE / "config/g1.yaml").read_text())
+        config["logging"]["directory"] = "logs"
+        self.config.write_text(yaml.safe_dump(config))
+        original = self.config.read_bytes()
+        self.assertFalse((self.root / "state").exists())
+        self.start("pc_sim", mode="--sim")
+        self.wait_for(self.ready)
+        simulated = yaml.safe_load((self.root / "state/humanoid-operator/g1/g1-sim.yaml").read_text())
+        bfm = simulated["rl_policy"]["onnx_infer"]["policies"]["bfm_zero"]
+        self.assertEqual(bfm["model_path"], "policy/bfm_zero/FBcprAuxModel.onnx")
+        self.assertEqual(bfm["runtime"]["threads"], 2)
+        self.assertEqual(self.config.read_bytes(), original)
+        self.assertEqual(simulated["whole_body"]["config_file"], str(self.root / "g1_hardware.yaml"))
 
     def test_initialization_failure_retries(self):
         self.start("retry")

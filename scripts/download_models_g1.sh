@@ -2,7 +2,8 @@
 set -euo pipefail
 
 ROBOT_NAME="humanoid_unitree_g1"
-BASE_URL="https://archive.spacemit.com/spacemit-ai/model_zoo/rl/${ROBOT_NAME}/"
+BASE_PATH="/spacemit-ai/model_zoo/rl/${ROBOT_NAME}/"
+BASE_URL="https://archive.spacemit.com${BASE_PATH}"
 SCRIPT_DIR=$(dirname "$(readlink -f "$0")")
 if [[ -z "${SDK_ROOT:-}" ]]; then
   if [[ -f "$SCRIPT_DIR/../../../build/envsetup.sh" ]]; then
@@ -13,10 +14,12 @@ if [[ -z "${SDK_ROOT:-}" ]]; then
 fi
 POLICY_DIR="$SDK_ROOT/application/native/${ROBOT_NAME}/policy"
 ARCHIVE_FILES=()
+K3_ACTOR="bfm_zero/k3/actor_int8.onnx"
+K3_DIGEST="71415b8dce3537c39b945bbae3dd1c6713f46b628e8713d8112c164b254a1910"
 
 discover_files() {
   local relative_dir=$1
-  local page href
+  local page href child
 
   if ! page=$(wget -qO- --no-check-certificate "${BASE_URL}${relative_dir}"); then
     echo "[download_models] 无法读取目录：${BASE_URL}${relative_dir}" >&2
@@ -24,8 +27,12 @@ discover_files() {
   fi
 
   while IFS= read -r href; do
-    case "$href" in
-      ""|"./"|"../"|/*|\?*|\#*|*://*) continue ;;
+    # Mirrors use either relative or root-relative links. Only follow direct children.
+    href=${href#"${BASE_PATH}${relative_dir}"}
+    while [[ "$href" == ./* ]]; do href=${href#./}; done
+    child=${href%/}
+    case "$child" in
+      ""|"."|".."|*/*|*\?*|*\#*) continue ;;
     esac
     if [[ "$href" == */ ]]; then
       discover_files "${relative_dir}${href}" || return 1
@@ -36,9 +43,11 @@ discover_files() {
 }
 
 echo "[download_models] 从 SpacemiT 模型库拉取 ${ROBOT_NAME} 模型..."
-if ! discover_files ""; then
-  exit 1
-fi
+case "${1:-}" in
+  "") discover_files "" ;;
+  bfm_zero) discover_files "bfm_zero/"; discover_files "bfm_stick/" ;;
+  *) echo "Usage: download_models_g1.sh [bfm_zero]" >&2; exit 1 ;;
+esac
 if ((${#ARCHIVE_FILES[@]} == 0)); then
   echo "[download_models] archive 中没有可下载文件：$BASE_URL" >&2
   exit 1
@@ -72,4 +81,11 @@ for file in "${ARCHIVE_FILES[@]}"; do
   ((downloaded += 1))
 done
 
+if [[ $(uname -m) == riscv64 ]]; then
+  actor="$POLICY_DIR/$K3_ACTOR"
+  if ! printf '%s  %s\n' "$K3_DIGEST" "$actor" | sha256sum --check --status; then
+    echo "[download_models] K3 BFM-Zero 模型缺失或校验失败，请移走损坏文件后重新下载：$actor" >&2
+    exit 1
+  fi
+fi
 echo "[download_models] 完成：共 ${#ARCHIVE_FILES[@]} 个文件（下载 $downloaded，已存在 $skipped），保存至 $POLICY_DIR"

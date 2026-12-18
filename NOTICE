@@ -38,3 +38,6 @@ This product contains portions of the following third-party software:
    BONES Motion Capture Dataset License Agreement (https://bones.studio/info/seed-license).
 
 8. Watch Your Step (https://github.com/leggedrobotics/foothold-prediction-model)
+
+9. BFM-Zero (https://github.com/LeCAR-Lab/BFM-Zero)
+   Model and motion assets are prepared separately and are not bundled with this package.

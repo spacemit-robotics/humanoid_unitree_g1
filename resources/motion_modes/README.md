@@ -3,7 +3,7 @@
 `config/g1.yaml` 的 `policy_names` 定义可选模式，默认常规运控（LocoMode）。
 舞蹈运控和地形运控（Watch Your Step）配置为 `enabled_in: [sim]`，只在仿真后端可选。
 底层模型与动作资源放在 `policy/`，不随源码提交；
-`download_models_g1.sh` 获取模型库中已发布的资源。
+`download_models_g1.sh` 获取模型库中已发布的资源。BFM-Zero 需另按[资源准备说明](../../docs/bfm_zero_sim.md)准备 `policy/bfm_zero/`。
 
 | 模式 | 模式 ID | 进入模式后的行为 | 模式内动作 |
 | --- | --- | --- | --- |
@@ -15,6 +15,7 @@
 | SuperMimic 运控 | `supermimic_mode` | 跟踪静态待命参考站立 | 走路、鼓掌、指向、闪身步、浪子踢球、六个交互动作、律动 1～4 |
 | 感知运控（Hiking） | `hiking` | 使用深度相机输入，按速度指令行走 | 无 |
 | 地形运控（Watch Your Step） | `watch_your_step` | 使用局部高程图和骨盆速度，窗口显示两个预测落脚采样区 | 无 |
+| [BFM-Zero 运控](../../docs/bfm_zero_sim.md) | `bfm_zero` | 自然站立，等待动作或通用步态摇杆启动 | 13 项定时返回、4 项保持至停止，仿真额外提供仰卧 |
 
 SONIC 和 SuperMimic 还可从动作列表点播扭扭舞、热身、街舞、查尔斯顿 2、太极、江南 Style、樱花胜利摇摆、迪斯科摇摆和复古扭步。其中热身、太极和江南 Style 仅在仿真中开放。
 

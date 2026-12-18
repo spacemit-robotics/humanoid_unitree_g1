@@ -178,7 +178,8 @@ int main(int argc, char **argv) {
                 if (target != "reference") {
                     Wait(client, 10, [](const auto &s) {
                         if (s.interaction_phase == "REJECTED") throw std::runtime_error("action was rejected");
-                        return s.interaction_phase == "PLAYING" || s.interaction_phase == "BLEND_IN";
+                        return s.interaction_phase == "PLAYING" || s.interaction_phase == "BLEND_IN" ||
+                            s.interaction_phase == "HOLDING";
                     });
                 }
                 Wait(client, 2);

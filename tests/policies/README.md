@@ -12,9 +12,20 @@ output/build/g1_policy_tests/test_policy_catalog application/native/humanoid_uni
 ```
 
 逐个加载配置中的 ONNX，按各自的观测、动作映射和参考协议推理，检查维度和有限数值。
-该测试不包含物理仿真。
+BFM-Zero 还检查仿真和实机菜单、动作计时、保持和取消。该测试不包含物理仿真。
 
 ## 三进程仿真
+
+准备好 [BFM-Zero 编码器与步态库](../../docs/bfm_zero_sim.md#通用步态摇杆) 后，
+运行 `python3 -B application/native/humanoid_unitree_g1/tests/policies/test_bfm_stick.py`。
+它通过操作端启动规划器，检查四种杆量指令的运动方向、松杆后的位移和转角、
+停止规划器后的目录动作以及切回站立策略。直行 8 秒至少前进 3 m，途中侧偏不超过 45 cm，
+结束时侧偏不超过 35 cm 且不超过前进距离的 10%，航向偏差不超过 15°，停稳后不超过 10°。
+
+K3 使用默认双核 INT8 配置，需先准备[配套算子库](../../docs/bfm_zero_sim.md#资源准备)。同一命令在 x86_64 上通过仿真启动脚本选择 FP32。
+直接调用 `test_policy_catalog` 会按传入的 YAML 加载模型。PC 离线检查请使用仿真生成的 `state/humanoid-operator/g1/g1-sim.yaml` 并按机型说明选择 SONIC FP32 解码器。
+
+其他策略也可以单独运行三进程仿真。
 
 ```bash
 python3 -B application/native/humanoid_unitree_g1/tests/policies/test_runtime.py

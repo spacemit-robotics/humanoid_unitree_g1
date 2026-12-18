@@ -36,6 +36,7 @@ class GamepadBindingsTest(unittest.TestCase):
             ("DOWN", "sonic"): ("planner_preset", "lower", 0, "tap"),
             ("LT+L3", "sonic"): ("planner", "bfm_stick", 1000, "press"),
             ("LT+L3", "supermimic_mode"): ("planner", "bfm_stick", 1000, "press"),
+            ("LT+L3", "bfm_zero"): ("planner", "bfm_stick", 1000, "press"),
             ("LT+UP", "sonic"): ("planner", "sonic_planner", 1000, "press"),
             ("LT+DOWN", ""): ("policy", "walk_rlgym", 1000, "press"),
             ("LT+LEFT", ""): ("policy", "supermimic_mode", 1000, "press"),
@@ -69,7 +70,7 @@ class GamepadBindingsTest(unittest.TestCase):
     def test_catalog(self):
         catalog = self.config["rl_policy"]["onnx_infer"]
         mapped = {binding["value"] for binding in self.bindings if binding["operation"] == "policy"}
-        self.assertEqual(set(catalog["policy_names"]) - mapped, {"hiking", "watch_your_step"})
+        self.assertEqual(set(catalog["policy_names"]) - mapped, {"hiking", "watch_your_step", "bfm_zero"})
         self.assertEqual(catalog["policies"]["watch_your_step"]["enabled_in"], ["sim"])
         self.assertTrue(mapped.issubset(catalog["policy_names"]))
         self.assertEqual(set(catalog["policies"]["hiking"].get("enabled_in", ["sim", "real"])), {"sim", "real"})
@@ -120,15 +121,19 @@ class GamepadBindingsTest(unittest.TestCase):
         catalog = self.config["rl_policy"]["onnx_infer"]
         planners = self.config["motion_planners"]
         self.assertEqual(set(planners), {"bfm_stick", "sonic_planner"})
-        for entry in (planners["bfm_stick"], catalog["policies"]["sonic"], catalog["policies"]["supermimic_mode"]):
+        for entry in (planners["bfm_stick"], catalog["policies"]["sonic"],
+                      catalog["policies"]["supermimic_mode"], catalog["policies"]["bfm_zero"]):
             self.assertCountEqual(entry.get("enabled_in", ["sim", "real"]), ["sim", "real"])
+        policy = catalog["policies"]["bfm_zero"]
+        self.assertEqual(policy["model_path"], "policy/bfm_zero/k3/actor_int8.onnx")
+        self.assertEqual(policy["runtime"], {"provider": "cpu", "threads": 1, "ort_spinning": False})
         self.assertEqual(planners["sonic_planner"]["type"], "sonic_planner")
         self.assertEqual(planners["sonic_planner"]["category"], "realtime")
         self.assertIn("规划", planners["sonic_planner"]["display_name"])
         listed = {name: policy["policy_adapter"].get("planners", [])
                   for name, policy in catalog["policies"].items() if "policy_adapter" in policy}
         self.assertEqual({name: names for name, names in listed.items() if names}, {
-            "sonic": ["sonic_planner", "bfm_stick"], "supermimic_mode": ["bfm_stick"]})
+            "sonic": ["sonic_planner", "bfm_stick"], "supermimic_mode": ["bfm_stick"], "bfm_zero": ["bfm_stick"]})
         for name, policy in catalog["policies"].items():
             # A planner is registered once under motion_planners, not inside a policy.
             self.assertNotIn("planner", policy.get("policy_adapter", {}), name)
@@ -136,7 +141,7 @@ class GamepadBindingsTest(unittest.TestCase):
         self.assertNotIn("sonic_planner", catalog["policies"])
         bound = [(b["value"], b.get("policy", "")) for b in self.bindings if b["operation"] == "planner"]
         self.assertCountEqual(bound, [("bfm_stick", "sonic"), ("bfm_stick", "supermimic_mode"),
-                                      ("sonic_planner", "sonic")])
+                                      ("bfm_stick", "bfm_zero"), ("sonic_planner", "sonic")])
 
     def test_locomode_commands_and_motion_actions(self):
         policies = self.config["rl_policy"]["onnx_infer"]["policies"]

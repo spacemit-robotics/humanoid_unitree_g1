@@ -51,6 +51,8 @@ SONIC 运控的规划器面板列出“SONIC 规划行走”：点“启动”�
 舞蹈运控只在仿真后端列出，实机的模式列表中没有该项。
 SuperMimic 运控进入后保持待命，从动作列表触发走路、鼓掌、指向、闪身步或浪子踢球。
 点击取消后收回待命，界面显示退出阶段，完成后可触发下一动作。
+[BFM-Zero](bfm_zero_sim.md) 默认自然站立，定时动作结束后自动返回，保持类动作需点“停止”。
+SONIC、SuperMimic 和 BFM-Zero 均可从规划器面板启动[通用步态摇杆](gamepad.md#通用步态摇杆)。
 返回时长见 [运控与动作](../resources/motion_modes/README.md)；取消不会立即失能电机。
 
 各模式速度位于 [g1.yaml](../config/g1.yaml) 的策略 `command.limits` 与
@@ -68,7 +70,7 @@ SuperMimic 运控进入后保持待命，从动作列表触发走路、鼓掌、
 常规运控的配置依据为 [LocoMode cmd_range](https://github.com/ccrpRepo/RoboMimic_Deploy/blob/master/policy/loco_mode/config/LocoMode.yaml)、
 [RL Gym max_cmd](https://github.com/unitreerobotics/unitree_rl_gym/blob/main/deploy/deploy_real/configs/g1.yaml) 和
 [MJLab 模型配套部署配置](https://github.com/unitreerobotics/unitree_rl_mjlab/blob/1425b15f73bd4095f0df53709d7c389c3eb9e790/deploy/robots/g1/config/policy/velocity/v0/params/deploy.yaml)。
-快档只增加前进速度；RL Gym 两档倒退均采用慢档前进的 0.6 m/s。
+表中支持快档的模式只增加前进速度。RL Gym 两档倒退均采用慢档前进的 0.6 m/s。
 表中数值是下发指令，不是实测极限速度。
 
 平滑参数保持在 `operator_service.teleop`：
@@ -78,12 +80,14 @@ SuperMimic 运控进入后保持待命，从动作列表触发走路、鼓掌、
 | 服务端加速度（启用时） | 1.0 m/s² | 1.0 m/s² | 1.0 m/s² | 2.0 rad/s² |
 | 服务端减速度（启用时） | 2.5 m/s² | 2.5 m/s² | 0.5 m/s² | 2.5 rad/s² |
 
-三套常规运控和运行中的 SONIC 规划行走规划器接收速度，
-舞蹈、SuperMimic 与 SONIC 待命及参考动作播放的限速为零，方向键禁用。
+通用步态摇杆慢档和快档的前进上限分别是 0.6 和 1.2 m/s，倒退上限为 0.6 和 0.65 m/s，
+横移上限为 0.35 和 0.55 m/s，转向上限为 0.7 和 1.4 rad/s。
+三套常规运控、运行中的 SONIC 规划行走和通用步态摇杆接收速度。
+舞蹈、SuperMimic、SONIC 和 BFM-Zero 待命及动作播放时限速为零，方向键禁用。
 `stand` 对应 LocoMode 站走模型，不是仅站立模式。
 各策略限幅同样覆盖手柄、横屏双摇杆和 TUI，客户端不增加额外滤波。
 
-三套常规运控和 SONIC 规划行走均使用表中的加减速度。
+三套常规运控、SONIC 规划行走和通用步态摇杆均使用表中的加减速度。
 
 横屏模式提供双摇杆：左摇杆负责前后和横移，右摇杆负责转向。
 发送周期为 50 ms，不等待速度回执才发送下一条指令。

@@ -16,7 +16,7 @@ import time
 import yaml
 
 
-def main():
+def main(argv=None):
     """Generate a private simulation configuration and exercise the operator API."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--viewer", action="store_true")
@@ -28,7 +28,7 @@ def main():
     parser.add_argument("--no-lock-memory", action="store_true",
                         help="Disable thread memory locking in the test copy (hosts with a low RLIMIT_MEMLOCK)")
     parser.add_argument("--policies", nargs="*", default=["stand", "walk_mjlab", "walk_rlgym", "walk_mjlab"])
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     machine = Path(__file__).resolve().parents[2]
     sdk = machine.parents[2]
     build = sdk / "output/build/g1_policy_tests"
@@ -127,6 +127,7 @@ def main():
             except subprocess.TimeoutExpired:
                 os.killpg(process.pid, signal.SIGKILL)
                 process.wait()
+    return output
 
 
 if __name__ == "__main__":

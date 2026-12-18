@@ -53,6 +53,7 @@ class AudioAssetsTest(unittest.TestCase):
         self.assertEqual({key.removeprefix("policy.") for key in clips if key.startswith("policy.")},
                          set(catalog["policy_names"]) - {"watch_your_step"})
         self.assertEqual(clips["policy.hiking"], "hiking_mode.wav")
+        self.assertEqual(clips["policy.bfm_zero"], "bfm_zero_mode.wav")
         rgbd = yaml.safe_load((PACKAGE / "config/g1_rgbd.yaml").read_text())
         expected = {"action.sm_clap": "greeting_clap.wav"}
         for action in ("handshake", "wave_high", "wave_chest", "blow_kiss", "clap_short"):
