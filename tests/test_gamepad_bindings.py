@@ -124,7 +124,9 @@ class GamepadBindingsTest(unittest.TestCase):
         for entry in (planners["bfm_stick"], catalog["policies"]["sonic"],
                       catalog["policies"]["supermimic_mode"], catalog["policies"]["bfm_zero"]):
             self.assertCountEqual(entry.get("enabled_in", ["sim", "real"]), ["sim", "real"])
-        self.assertEqual(catalog["policies"]["bfm_zero"]["runtime"], catalog["policies"]["stand"]["runtime"])
+        policy = catalog["policies"]["bfm_zero"]
+        self.assertEqual(policy["model_path"], "policy/bfm_zero/k3/actor_int8.onnx")
+        self.assertEqual(policy["runtime"], {"provider": "cpu", "threads": 1, "ort_spinning": False})
         self.assertEqual(planners["sonic_planner"]["type"], "sonic_planner")
         self.assertEqual(planners["sonic_planner"]["category"], "realtime")
         self.assertIn("规划", planners["sonic_planner"]["display_name"])

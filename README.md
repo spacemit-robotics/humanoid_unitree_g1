@@ -100,7 +100,7 @@ download_models_g1.sh
 
 `policy/` 不纳入 Git。脚本只从 SpacemiT 模型库下载已发布资源，并保留目录层级，不单独访问上游模型网站。所选模式的模型与参考动作路径以 `config/g1.yaml` 为准，资源清单见 [运控与动作说明](resources/motion_modes/README.md)。
 
-BFM-Zero 的模型、编码器和动作向量按[资源准备说明](docs/bfm_zero_sim.md)单独准备。
+BFM-Zero 在 K3 默认使用双核 INT8，需支持 RowDot 的[算子库](docs/bfm_zero_sim.md#资源准备)。x86_64 仿真自动选用 FP32。
 模型缺失时先补齐对应资源，不要替换成其他模型而沿用当前观测、增益和动作尺度。实机还需配套的腰踝标定数据，准备方式见 [硬件接入](docs/hardware.md)。
 
 ### 运行示例

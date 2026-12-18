@@ -5,17 +5,13 @@
 
 ## 资源准备
 
-模型及参考数据单独提供。将下列文件放入机型的 `policy/bfm_zero/`。
+完成 SDK 构建后运行 `download_models_g1.sh`。已有其他策略时可用 `download_models_g1.sh bfm_zero` 单独下载 BFM-Zero 和共享步态库。
 
-- `FBcprAuxModel.onnx` 为通用 FP32 策略，输入 721 维，输出 29 维。
-- `reference.onnx` 和 `links.npy` 用于实时步态编码。
-- `bfm_zero_actions.actions` 中的 19 个 `.f32` 文件包含自然站立和 18 个动作，每个文件含 256 个小端浮点数。
+- K3 仿真和实机均用 `g1.yaml` 中的 `policy/bfm_zero/k3/actor_int8.onnx`。ORT 单线程，RowDot 用 CPU 7 和 4。启动方式不变。
+- K3 需要提供 `local.rvv::RowDot` 的 `libonnxruntime_spacemit_cpu_ops.so`。同时使用 SONIC 时还需支持 `com.spacemit.cpu::Fp16Gemv`。算子由运行时提供，模型下载不安装该库。缺少 RowDot 时 BFM-Zero 无法加载，不会回退到 FP32。
+- x86_64 的 `run_g1.sh --sim` 自动为本次仿真选择 `policy/bfm_zero/FBcprAuxModel.onnx`。PC 上需另行确认能否满足 20 ms 周期。
 
-`download_models_g1.sh` 仅下载模型库已发布的文件。缺少上述资源时需另备完整资源包。
-通用 FP32 配置复用 G1 的 CPU 7 和 4。在 K3 上使用双 INT8 时，将 `G1_BFM_ZERO_K3` 设为
-本机运行包的绝对路径，更新 SDK 配置后需重新生成运行包。沿用 `run_g1.sh` 启动。运行包应包含由当前机型配置生成的 `g1.yaml`、
-`tiled.onnx` 和同时支持 RowDot、Fp16Gemv 的 `libonnxruntime_spacemit_cpu_ops.so`。
-策略使用单线程 ONNX Runtime，算子使用 CPU 7 和 4。该选项与 `G1_CONFIG` 互斥。
+两种模型均输入 721 维、输出 29 维，共用 `reference.onnx`、`links.npy` 和 19 个动作向量文件。
 
 ## 通用步态摇杆
 

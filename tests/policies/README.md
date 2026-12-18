@@ -22,13 +22,8 @@ BFM-Zero 还检查仿真和实机菜单、动作计时、保持和取消。该�
 停止规划器后的目录动作以及切回站立策略。直行 8 秒至少前进 3 m，途中侧偏不超过 45 cm，
 结束时侧偏不超过 35 cm 且不超过前进距离的 10%，航向偏差不超过 15°，停稳后不超过 10°。
 
-在 K3 上测试双核 INT8 时，先准备[本机运行包](../../docs/bfm_zero_sim.md)，不要同时设置 `G1_CONFIG`。
-测试在独立目录生成仿真配置并链接模型和算子库，沿用 `run_g1.sh` 的控制进程绑核设置。
-以下命令假设运行包位于 SDK 的 `output/bfm-zero-k3` 目录。
-
-```bash
-G1_BFM_ZERO_K3="$PWD/output/bfm-zero-k3" python3 -B application/native/humanoid_unitree_g1/tests/policies/test_bfm_stick.py
-```
+K3 使用默认双核 INT8 配置，需先准备[配套算子库](../../docs/bfm_zero_sim.md#资源准备)。同一命令在 x86_64 上通过仿真启动脚本选择 FP32。
+直接调用 `test_policy_catalog` 会按传入的 YAML 加载模型。PC 离线检查请使用仿真生成的 `state/humanoid-operator/g1/g1-sim.yaml` 并按机型说明选择 SONIC FP32 解码器。
 
 其他策略也可以单独运行三进程仿真。
 

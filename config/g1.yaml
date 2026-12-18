@@ -571,7 +571,7 @@ rl_policy:
 
     policies:
       walk_rlgym:
-        # Shared CPU inference settings for every policy and the SONIC encoder.
+        # Shared ORT CPU settings for standard policies and the SONIC encoder.
         # threads includes the CPU 7 caller; affinity binds the other worker.
         runtime: &g1_cpu_runtime
           provider: cpu
@@ -1487,8 +1487,9 @@ rl_policy:
         enabled_in: [sim, real]
         switch_group: full_body
         policy_switch: {transition_duration: 0.5}
-        model_path: policy/bfm_zero/FBcprAuxModel.onnx
-        runtime: *g1_cpu_runtime
+        # K3 RowDot uses the inference caller and one OpenMP worker.
+        model_path: policy/bfm_zero/k3/actor_int8.onnx
+        runtime: {provider: cpu, threads: 1, ort_spinning: false}
         model_io:
           inputs: [{name: actor_obs, source: observation}]
           outputs: [{name: action, target: action}]

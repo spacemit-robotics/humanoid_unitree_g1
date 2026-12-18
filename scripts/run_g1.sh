@@ -56,16 +56,7 @@ if [[ -z "${SDK_ROOT:-}" ]]; then
 fi
 export SDK_ROOT
 BIN="$SDK_ROOT/output/staging/bin"
-if [[ -n "${G1_BFM_ZERO_K3:-}" ]]; then
-    if [[ -n "${G1_CONFIG:-}" || ! -s "$G1_BFM_ZERO_K3/g1.yaml" ||
-        ! -s "$G1_BFM_ZERO_K3/tiled.onnx" || ! -s "$G1_BFM_ZERO_K3/libonnxruntime_spacemit_cpu_ops.so" ]]; then
-        echo "K3 BFM-Zero 需要完整运行包，不能与 G1_CONFIG 同时指定。" >&2
-        exit 1
-    fi
-    G1_CONFIG="$G1_BFM_ZERO_K3/g1.yaml"
-fi
 CONFIG=$(readlink -f "${G1_CONFIG:-$SDK_ROOT/application/native/humanoid_unitree_g1/config/g1.yaml}")
-export G1_CONFIG="$CONFIG"
 for NAME in driver control hmi; do
     if [[ ! -x "$BIN/run_${NAME}_g1.sh" || ! -x "$BIN/${NAME}_runtime" ]]; then
         echo "缺少 $NAME 程序，请先编译 humanoid_common 和 humanoid_unitree_g1。" >&2
@@ -102,6 +93,7 @@ for PID in $(pgrep -x 'driver_main|driver_runtime|control_main|control_runtime|h
 done
 SETTINGS=$(python3 -c '
 import pathlib
+import platform
 import sys
 import yaml
 
@@ -114,10 +106,28 @@ directory = settings.get("logging", {}).get("directory", "log/humanoid")
 print((config.parent / directory).resolve())
 connection = settings.get("operator_service", {}).get("connection_file", sys.argv[2])
 print(pathlib.Path(connection).absolute())
-' "$CONFIG" "$CONNECTION")
+# The K3 operators are unavailable in x86 simulation. Keep the hardware YAML intact.
+policies = settings.get("rl_policy", {}).get("onnx_infer", {}).get("policies", {})
+bfm = policies.get("bfm_zero", {})
+if (sys.argv[3] == "--sim" and platform.machine() == "x86_64" and
+        bfm.get("model_path") == "policy/bfm_zero/k3/actor_int8.onnx"):
+    bfm["model_path"] = "policy/bfm_zero/FBcprAuxModel.onnx"
+    bfm["runtime"] = {"provider": "cpu", "threads": 2, "affinity": "4", "ort_spinning": False}
+    base = config.parent
+    for section, key in (("robot_base", "robot_dir"), ("whole_body", "config_file"), ("logging", "directory")):
+        if key in settings.get(section, {}):
+            settings[section][key] = str((base / settings[section][key]).resolve())
+    log = settings.get("logging", {})
+    log["artifacts"] = [str((base / path).resolve()) for path in log.get("artifacts", [])]
+    config = pathlib.Path(sys.argv[2]).with_name("g1-sim.yaml")
+    config.write_text(yaml.safe_dump(settings, sort_keys=False, allow_unicode=True))
+print(config)
+' "$CONFIG" "$CONNECTION" "$MODE")
 mapfile -t SETTINGS <<<"$SETTINGS"
 LOG_ROOT="${SETTINGS[0]}"
 CONNECTION="${SETTINGS[1]}"
+CONFIG="${SETTINGS[2]}"
+export G1_CONFIG="$CONFIG"
 LOG_TOOL="$BIN/humanoid_logs.py"
 if [[ ! -f "$LOG_TOOL" ]]; then
     echo "缺少日志工具，请先编译安装 humanoid_common。" >&2
