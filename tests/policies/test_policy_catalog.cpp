@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <iostream>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -14,26 +15,27 @@
 #include <yaml-cpp/yaml.h>
 
 #include "policy_adapter/policy_adapter.h"
-#include "policy_availability.h"
 #include "rl_service.h"
 #include "robot_base.h"
 
 namespace {
 void CheckBfmCatalog(const robot_base::YamlFile &yaml) {
     using Env = robot_base::RuntimeEnvironment;
-    const auto policy = runtime_config::LoadPolicyEnvironments(yaml, "bfm_zero");
-    const auto catalog = runtime_config::PolicyActionCatalog(yaml, "bfm_zero");
-    const auto actions = runtime_config::LoadActionEnvironments(yaml, catalog);
+    const std::string base = "rl_policy.onnx_infer.policies.bfm_zero";
+    const auto policy = robot_base::EnvironmentSet::FromYaml(yaml, base + ".enabled_in");
+    const auto catalog = yaml.Read<std::string>(base + ".policy_adapter.catalog").value();
+    const auto names = yaml.Read<std::vector<std::string>>(catalog + ".action_names").value();
+    const std::set<std::string> actions(names.begin(), names.end());
     const std::string supine = "fallAndGetUp1_subject4_3350";
     if (!policy.Allows(Env::SIMULATION) || !policy.Allows(Env::REAL))
         throw std::runtime_error("BFM-Zero must be selectable in both environments");
-    if (actions.size() != 18 || !actions.count(supine) || actions.count("natural_stand") ||
+    if (names.size() != 18 || actions.size() != 18 || !actions.count(supine) || actions.count("natural_stand") ||
         actions.count("reward_move-ego-0-0_0") || actions.count("tracking_walk"))
         throw std::runtime_error("Unexpected BFM-Zero action menu");
-    for (const auto &entry : actions) {
-        if (!runtime_config::ActionEnabled(actions, entry.first, Env::SIMULATION) ||
-            runtime_config::ActionEnabled(actions, entry.first, Env::REAL) != (entry.first != supine))
-            throw std::runtime_error("Unexpected BFM-Zero action availability: " + entry.first);
+    for (const auto &name : actions) {
+        const auto enabled = robot_base::EnvironmentSet::FromYaml(yaml, catalog + ".actions." + name + ".enabled_in");
+        if (!enabled.Allows(Env::SIMULATION) || enabled.Allows(Env::REAL) != (name != supine))
+            throw std::runtime_error("Unexpected BFM-Zero action availability: " + name);
     }
 }
 

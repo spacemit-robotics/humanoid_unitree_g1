@@ -29,6 +29,7 @@ discover_files() {
   while IFS= read -r href; do
     # Mirrors use either relative or root-relative links. Only follow direct children.
     href=${href#"${BASE_PATH}${relative_dir}"}
+    while [[ "$href" == ./* ]]; do href=${href#./}; done
     child=${href%/}
     case "$child" in
       ""|"."|".."|*/*|*\?*|*\#*) continue ;;

@@ -147,6 +147,7 @@ class StartupTest(unittest.TestCase):
         config["logging"]["directory"] = "logs"
         self.config.write_text(yaml.safe_dump(config))
         original = self.config.read_bytes()
+        self.assertFalse((self.root / "state").exists())
         self.start("pc_sim", mode="--sim")
         self.wait_for(self.ready)
         simulated = yaml.safe_load((self.root / "state/humanoid-operator/g1/g1-sim.yaml").read_text())

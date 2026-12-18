@@ -11,6 +11,10 @@
 - K3 需要提供 `local.rvv::RowDot` 的 `libonnxruntime_spacemit_cpu_ops.so`。同时使用 SONIC 时还需支持 `com.spacemit.cpu::Fp16Gemv`。算子由运行时提供，模型下载不安装该库。缺少 RowDot 时 BFM-Zero 无法加载，不会回退到 FP32。
 - x86_64 的 `run_g1.sh --sim` 自动为本次仿真选择 `policy/bfm_zero/FBcprAuxModel.onnx`。PC 上需另行确认能否满足 20 ms 周期。
 
+K3 使用上述 INT8 路径时，`run_control_g1.sh` 为整个控制进程设置双线程 OpenMP 和 CPU 7、4 亲和性。
+策略可在运行中切换，因此这些设置从进程启动时生效，其他使用 OpenMP 的算子也会继承。
+SONIC 的 Fp16Gemv 使用 ORT 线程池，沿用自身的 `runtime` 配置。驱动和 HMI 不继承控制脚本设置的变量。
+
 两种模型均输入 721 维、输出 29 维，共用 `reference.onnx`、`links.npy` 和 19 个动作向量文件。
 
 ## 通用步态摇杆
