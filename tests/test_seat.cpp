@@ -22,25 +22,79 @@
 
 namespace {
 // No device manager, transport or motor commands. Exercise the driver-reported REAL path in memory.
-void TestStartup(const std::string &root) {
+void TestStartup(const std::string &root, bool suspended, int interrupt = 0) {
     using State = behavior_manager::StateName;
     behavior_manager::BehaviorManagerClass manager(root + "/config/g1.yaml");
     manager.Init();
     auto sensor = robot_base::RobotData::Create(29);
     sensor.environment = robot_base::RuntimeEnvironment::REAL;
-    auto step = [&](int key, State expected) {
+    auto tick = [&](int key) {
         robot_base::Command command;
         command.key = key;
         sensor.time += 0.002;
         manager.SetSensorData(sensor);
         manager.SetCommand(command);
         manager.Step(0.002f, 0.02f);
-        if (manager.CurrentState() != expected || manager.CurrentFault().latched ||
-            manager.GetOutput().enable != (expected != State::POWER_OFF))
-            throw std::runtime_error("unexpected seat state or actuation");
+        if (manager.CurrentFault().latched || manager.GetOutput().enable != (manager.CurrentState() != State::POWER_OFF))
+            throw std::runtime_error("unexpected fault or actuation");
+    };
+    auto step = [&](int key, State expected) {
+        tick(key);
+        if (manager.CurrentState() != expected) throw std::runtime_error("unexpected seat state");
+    };
+    auto waitReady = [&](State state) {
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        while (!manager.SeatReady() && std::chrono::steady_clock::now() < deadline) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            step(0, state);
+        }
+        if (!manager.SeatReady()) throw std::runtime_error("seat control unavailable after policy reload");
     };
     step(0, State::POWER_OFF);
     if (manager.SeatedStartup()) throw std::runtime_error("expected suspended startup by default");
+    if (suspended) {
+        step(1, State::DAMP);
+        step(4, State::HOME);
+        auto track = [&](State state, int cycles) {
+            for (int i = 0; i < cycles; ++i) {
+                sensor.joint_pos = manager.GetOutput().target_pos;
+                step(0, state);
+            }
+        };
+        track(State::HOME, 2200);
+        step(2, State::ZERO);
+        track(State::ZERO, 1300);
+        step(3, State::RL);
+        for (int i = 0; i < 210; ++i) step(0, State::RL);
+        step(robot_base::kCommandSitDown, State::HOME);
+        if (!manager.SeatedStartup()) throw std::runtime_error("return did not select seat controls");
+        step(2, State::HOME);  // Early request must not run later.
+        if (interrupt) {
+            track(State::HOME, 800);
+            step(interrupt, interrupt == 1 ? State::DAMP : State::POWER_OFF);
+            if (manager.SeatedStartup()) throw std::runtime_error("interrupted return changed startup");
+            // Straight legs would be rejected by seated HOME. Exercise both
+            // original states to verify the objects were restored with the flag.
+            if (interrupt == -1) step(1, State::DAMP);
+            sensor.joint_pos.assign(29, 0);
+            const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+            while (manager.CurrentState() == State::DAMP && std::chrono::steady_clock::now() < deadline) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                tick(4);
+            }
+            track(State::HOME, 2200);
+            step(2, State::ZERO);
+            track(State::ZERO, 1300);
+            if (!manager.IsZeroReady()) throw std::runtime_error("suspended ZERO was not restored");
+            return;
+        }
+        track(State::HOME, 3300);
+        waitReady(State::HOME);
+        step(2, State::ZERO);
+        step(1, State::DAMP);
+        if (!manager.SeatedStartup()) throw std::runtime_error("lost completed return");
+        return;
+    }
     step(robot_base::kCommandSeatedStartup, State::POWER_OFF);
     if (!manager.SeatedStartup()) throw std::runtime_error("seat selection failed");
     step(1, State::DAMP);
@@ -81,14 +135,10 @@ void TestStartup(const std::string &root) {
     // posture, HOME must be requested again after asynchronous preparation.
     sensor.joint_pos = seated;
     step(4, State::DAMP);
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
-    while (!manager.SeatReady() && std::chrono::steady_clock::now() < deadline) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(1));
-        step(0, State::DAMP);
-    }
-    if (!manager.SeatReady()) throw std::runtime_error("seat recovery unavailable after policy reload");
+    waitReady(State::DAMP);
     step(4, State::HOME);
     step(1, State::DAMP);
+    if (!manager.SeatedStartup()) throw std::runtime_error("lost explicit seat selection");
     step(-1, State::POWER_OFF);
     step(robot_base::kCommandSuspendedStartup, State::POWER_OFF);
     if (manager.SeatedStartup()) throw std::runtime_error("suspended selection failed");
@@ -99,7 +149,8 @@ void TestStartup(const std::string &root) {
 
 int main(int argc, char **argv) {
     if (argc == 3 && std::string(argv[2]) == "--startup") {
-        TestStartup(argv[1]);
+        TestStartup(argv[1], false);
+        for (int interrupt : {1, -1, 0}) TestStartup(argv[1], true, interrupt);
         return 0;
     }
     if (argc != 2) return 2;
