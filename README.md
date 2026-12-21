@@ -24,6 +24,7 @@ Unitree G1 人形机器人应用包，29 自由度（腿 12 + 腰 3 + 臂 14）�
 | 地形运控（Watch Your Step） | `watch_your_step` | 仅仿真；使用局部高程图和骨盆线速度，MuJoCo 窗口显示地形与模型预测的两个落脚采样区 |
 | SuperMimic 运控 | `supermimic_mode` | 播放参考动作，或启动“通用步态摇杆” |
 | [BFM-Zero 运控](docs/bfm_zero_sim.md) | `bfm_zero` | 支持通用步态摇杆，实机菜单 17 项，仿真 18 项。仰卧仅限仿真 |
+| 感知跑酷运控 | `parkour` | 仅仿真。`--parkour` 在默认场景加一个台面，出生点和脚下箭头对准翻越起点。LoCoFT v2（14750）自动启用通用步态摇杆，停稳后可点播四项动作，见[操作说明](docs/perceptive_control.md) |
 
 ## Hiking 感知仿真
 

@@ -41,3 +41,6 @@ This product contains portions of the following third-party software:
 
 9. BFM-Zero (https://github.com/LeCAR-Lab/BFM-Zero)
    Model and motion assets are prepared separately and are not bundled with this package.
+
+10. InstinctMJ (https://github.com/project-instinct/InstinctMJ)
+   G1 perceptive motion-tracking policy and paired motion and terrain data.

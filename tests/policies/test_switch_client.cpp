@@ -182,7 +182,8 @@ int main(int argc, char **argv) {
                             s.interaction_phase == "HOLDING";
                     });
                 }
-                Wait(client, 2);
+                // Let the caller test cancellation during blend-in without an artificial two-second delay.
+                if (index + 1 == argc || std::string(argv[index + 1]) != "cancel") Wait(client, 2);
                 std::cout << "PASS playback -> " << target << std::endl;
                 continue;
             }
