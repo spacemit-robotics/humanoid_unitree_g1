@@ -70,6 +70,16 @@ class PolicyTargetLimitsTest(unittest.TestCase):
     def test_home_shares_the_envelope(self):
         self.assert_hardware_envelope("home", self.config["behavior_manager"]["home"])
 
+    def test_bfm_uses_machine_attitude_limits_in_both_environments(self):
+        safety = self.config["behavior_manager"]["safety"]
+        bfm = self.policies["bfm_zero"]
+        self.assertFalse(bfm.get("sim_use_policy_attitude_limits", False))
+        for axis in ("max_roll", "max_pitch"):
+            self.assertEqual(safety[axis], 0.7)
+            self.assertEqual(bfm[axis], safety[axis])
+        self.assertEqual(bfm["policy_adapter"]["sim_only_action_limits"],
+                         {"max_roll": 3.15, "max_pitch": 1.58, "recovery_timeout_s": 7.0})
+
     def test_sonic_inference_threads_avoid_irq_cpus(self):
         threads = self.config["robot_base"]["threads"]
         planner_cpus = set(threads["motion_planner"]["cpu_affinity"])

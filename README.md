@@ -23,7 +23,7 @@ Unitree G1 人形机器人应用包，29 自由度（腿 12 + 腰 3 + 臂 14）�
 | 感知运控（Hiking） | `hiking` | SDK torso 相机深度经 ZMQ 输入；支持仿真和 RealSense 实机桥接 |
 | 地形运控（Watch Your Step） | `watch_your_step` | 仅仿真；使用局部高程图和骨盆线速度，MuJoCo 窗口显示地形与模型预测的两个落脚采样区 |
 | SuperMimic 运控 | `supermimic_mode` | 播放参考动作，或启动“通用步态摇杆” |
-| [BFM-Zero 运控](docs/bfm_zero_sim.md) | `bfm_zero` | 支持通用步态摇杆，实机菜单 17 项，仿真 18 项。仰卧仅限仿真 |
+| [BFM-Zero 运控](docs/bfm_zero_sim.md) | `bfm_zero` | 支持通用步态摇杆，实机 11 项，仿真另有侧向移动、转身及 5 项保持动作 |
 | 感知跑酷运控 | `parkour` | 仅仿真。`--parkour` 在默认场景加一个台面，出生点和脚下箭头对准翻越起点。LoCoFT v2（14750）自动启用通用步态摇杆，停稳后可点播四项动作，见[操作说明](docs/perceptive_control.md) |
 
 ## Hiking 感知仿真
@@ -70,6 +70,7 @@ sudo apt install -y libeigen3-dev libyaml-cpp-dev spacemit-tcm pkg-config python
 安装 SpacemiT ONNX Runtime 的步骤见 SDK 中 `components/model_zoo/rl/README.md`；如需在 K3 显示仿真窗口，还需按 `components/simulation/mujoco/README.md` 准备图形依赖。
 
 仿真和实机的[通用步态摇杆](docs/gamepad.md#通用步态摇杆)共用 `policy/bfm_stick/gaits.npz` 和 `policy/bfm_stick/mocap_cycles.npz`。请将两份文件放在运行控制进程的设备上。
+实机驱动没有提供骨盆高度时，`bfm_stick` 使用待命参考高度 `stand_height`（0.757 米）。
 
 从旧版升级时，请在运行控制进程的设备上用新版 `scripts/download_models_g1.sh` 补齐 SONIC 资源。
 SONIC 独立动作位于 `policy/sonic/references/<动作 ID>/`，其中 `walk` 来自 A428，`macarena` 来自 A545。
