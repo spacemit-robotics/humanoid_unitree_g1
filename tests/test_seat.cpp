@@ -6,11 +6,13 @@
  * @brief Verify seat selection with synthetic feedback and passive drift in MuJoCo.
  */
 
+#include <chrono>
 #include <cmath>
 #include <iostream>
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include <mujoco/mujoco.h>
@@ -45,7 +47,8 @@ void TestStartup(const std::string &root) {
     step(robot_base::kCommandSuspendedStartup, State::DAMP);
     if (!manager.SeatedStartup()) throw std::runtime_error("startup changed while powered");
     step(4, State::DAMP);  // Straight legs cannot start a seated HOME.
-    sensor.joint_pos = YAML::LoadFile(root + "/config/seat.yaml")["initial"].as<std::vector<double>>();
+    const auto seated = YAML::LoadFile(root + "/config/seat.yaml")["initial"].as<std::vector<double>>();
+    sensor.joint_pos = seated;
     sensor.gyro[0] = 0.5;
     step(4, State::DAMP);
     sensor.gyro[0] = 0;
@@ -71,6 +74,20 @@ void TestStartup(const std::string &root) {
     for (int i = 0; i < 3300; ++i) follow(0, State::HOME);
     if (manager.CurrentInteractionStatus().progress < 1) throw std::runtime_error("return to seat incomplete");
     follow(2, State::ZERO);
+    for (int i = 0; i < 3200; ++i) follow(0, State::ZERO);
+    step(3, State::RL);
+    step(1, State::DAMP);
+    // Leaving RL invalidates the policy runtime. Even with a valid seated
+    // posture, HOME must be requested again after asynchronous preparation.
+    sensor.joint_pos = seated;
+    step(4, State::DAMP);
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (!manager.SeatReady() && std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        step(0, State::DAMP);
+    }
+    if (!manager.SeatReady()) throw std::runtime_error("seat recovery unavailable after policy reload");
+    step(4, State::HOME);
     step(1, State::DAMP);
     step(-1, State::POWER_OFF);
     step(robot_base::kCommandSuspendedStartup, State::POWER_OFF);
