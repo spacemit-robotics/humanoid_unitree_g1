@@ -18,6 +18,17 @@ ctest --test-dir output/build/g1_tests --output-on-failure
 | waist_damping | 阻尼命令、串口增益量化与异常速度回归 |
 | rl_entry | 观测到目标、关节范围、腕部力矩与耦合指令回归 |
 
+启动凳长时间掉电测试单独启用。在已构建 MuJoCo 的 x86 SDK 根目录执行：
+
+```bash
+source build/envsetup.sh
+cmake -S application/native/humanoid_unitree_g1/tests -B output/build/g1_tests -DG1_TEST_SEAT=ON
+cmake --build output/build/g1_tests --target test_g1_seat
+ctest --test-dir output/build/g1_tests -R '^g1_seat$' --output-on-failure
+```
+
+该测试加载真实场景和初始关节配置，禁用执行器，仿真 300 秒。前 5 秒用于自然沉降，之后每 100 步检查骨盆是否仍在复位范围内，以及姿态、平移速度是否满足启动条件。网页切换阻尼、复位及起坐需另用三进程仿真验证。
+
 耦合测试需要 `resources/kinematics/` 下配套 CSV；策略测试需要 `policy/` 下模型。
 腰部测试同时加载 `g1_waist_triangles.csv`，独立计算三角平面及命令字段。
 `tests/data/` 是确定性数值回归夹具，不是运行配置或机器标定参数。
