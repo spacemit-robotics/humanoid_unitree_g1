@@ -212,7 +212,9 @@ def check_seat_flags(sdk):
     launcher = str(sdk / "output/staging/bin/run_g1.sh")
     for args, error in [(("--real", "--seat"), "仅用于仿真"),
                         (("--sim", "--stairs", "--seat"), "只能选择一个"),
-                        (("--sim", "--seat", "--office"), "只能选择一个")]:
+                        (("--sim", "--seat", "--office"), "只能选择一个"),
+                        (("--sim", "--seat", "--parkour"), "只能选择一个"),
+                        (("--sim", "--parkour", "--seat"), "只能选择一个")]:
         result = subprocess.run(  # noqa: S603
             [launcher, *args], capture_output=True, timeout=3, check=False, text=True,
             env=dict(os.environ, SDK_ROOT=str(sdk), G1_CONFIG="/nonexistent/seat-test.yaml"))
