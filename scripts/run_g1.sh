@@ -44,6 +44,10 @@ while (($#)); do
     shift
 done
 
+if [[ "$MODE" == --sim && -n "${G1_SIM_STARTUP:-}" ]]; then
+    if [[ "$G1_SIM_STARTUP" == seated ]]; then SEAT=yes; else SEAT=no; fi
+fi
+
 STARTUP_TIMEOUT="${G1_STARTUP_TIMEOUT_S:-60}"
 if [[ ! "$STARTUP_TIMEOUT" =~ ^[1-9][0-9]{0,2}$ ]]; then
     echo "G1_STARTUP_TIMEOUT_S 必须是 1–999 的整数秒。" >&2
@@ -119,15 +123,15 @@ if pc_bfm:
     bfm["runtime"] = {"provider": "cpu", "threads": 2, "affinity": "4", "ort_spinning": False}
 seat = sys.argv[4] == "yes"
 if seat:
-    profile = (config.parent / settings["robot_base"]["robot_dir"] / "config" / "seat_sim.yaml").resolve()
+    startup = settings["behavior_manager"]["seat"]
+    if "sim" not in startup["enabled_in"]:
+        sys.exit("seated startup is not enabled in simulation")
+    profile = (config.parent / settings["robot_base"]["robot_dir"] / startup["profile"]).resolve()
     params = yaml.safe_load(profile.read_text(encoding="utf-8"))
     settings["driver"]["backend"] = "mujoco"
     settings["simulation"]["mujoco"].update(
-        seat_profile=str(profile), scene_xml="scene_seat.xml", scene_files=["scene_seat.xml"],
+        start_seated=True, scene_xml="scene_seat.xml", scene_files=["scene_seat.xml"],
         init_height=params["height"], initial_joints=params["initial"])
-    settings["rl_policy"]["onnx_infer"]["default_policy"] = "stand"
-    # The seated rise ends in double support. A long handoff causes a forward step.
-    policies["stand"]["entry_target_transition_duration"] = 0.1
 if pc_bfm or seat:
     base = config.parent
     for section, key in (("robot_base", "robot_dir"), ("whole_body", "config_file"), ("logging", "directory")):
@@ -222,7 +226,16 @@ start() {
     NAMES+=("$NAME")
 }
 check_children() {
-    local INDEX SCENE
+    local INDEX SCENE STARTUP
+    if [[ "$MODE" == --sim && -s "$LOG_DIR/restart.startup" ]] &&
+        IFS= read -r STARTUP < "$LOG_DIR/restart.startup" &&
+        [[ "$STARTUP" == seated || "$STARTUP" == suspended ]]; then
+        echo "切换仿真启动方式：$STARTUP"
+        stop_children
+        unset G1_SIM_RESTART_SCENE
+        export G1_CONFIG="$ORIGINAL_CONFIG" G1_SIM_STARTUP="$STARTUP"
+        exec "$0" "${LAUNCH_ARGS[@]}" 7>&- 9>&-
+    fi
     if [[ "$MODE" == --sim && -s "$LOG_DIR/restart.scene" ]] &&
         IFS= read -r SCENE < "$LOG_DIR/restart.scene"; then
         if [[ "$SCENE" == *.xml && "$SCENE" != */* ]]; then
@@ -264,7 +277,11 @@ while :; do
     fi
     # Reopen the writer: control's O_NONBLOCK must not affect the parent's reader.
     start control env HUMANOID_STARTUP_READY_FD=8 "$BIN/run_control_g1.sh" 8>"$LOG_DIR/control.ready"
-    start hmi "$BIN/run_hmi_g1.sh" "${HMI_ARGS[@]}" 8>&-
+    if [[ "$MODE" == --sim && ${#DRIVER_ARGS[@]} == 1 ]]; then
+        start hmi env HUMANOID_SIM_STARTUP_FILE="$LOG_DIR/restart.startup" "$BIN/run_hmi_g1.sh" "${HMI_ARGS[@]}" 8>&-
+    else
+        start hmi "$BIN/run_hmi_g1.sh" "${HMI_ARGS[@]}" 8>&-
+    fi
     while :; do
         if ! check_children; then
             # 75 is only returned before whole_body enters its command loop.

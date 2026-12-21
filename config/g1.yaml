@@ -355,6 +355,9 @@ simulation:
 # Behavior Manager 模块参数（FSM 状态机控制）
 # ============================================================
 behavior_manager:
+  seat:
+    profile: config/seat.yaml
+    enabled_in: [sim]  # 实机验收前保留默认悬挂启动，可显式加入 real。
   policy_switch:
     timeout_s: 300.0  # Includes the longest configured reference (244.44 s).
   safety:

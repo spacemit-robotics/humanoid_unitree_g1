@@ -3,23 +3,79 @@
  * SPDX-License-Identifier: Apache-2.0
  *
  * @file test_seat.cpp
- * @brief Measure passive drift of an unpowered G1 on the simulated launch seat.
+ * @brief Verify seat selection with synthetic feedback and passive drift in MuJoCo.
  */
 
 #include <cmath>
+#include <fstream>
 #include <iostream>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
 #include <mujoco/mujoco.h>
 #include <yaml-cpp/yaml.h>
 
+#include "behavior_manager.h"
+
+namespace {
+// No device manager, transport or motor commands. Exercise the driver-reported REAL path in memory.
+void TestStartup(const std::string &root, const std::string &copy) {
+    using State = behavior_manager::StateName;
+    auto cfg = YAML::LoadFile(root + "/config/g1.yaml");
+    cfg["robot_base"]["robot_dir"] = root;
+    cfg["behavior_manager"]["seat"]["enabled_in"] = YAML::Load("[real]");
+    std::ofstream(copy) << cfg;
+    behavior_manager::BehaviorManagerClass manager(copy);
+    manager.Init();
+    auto sensor = robot_base::RobotData::Create(29);
+    sensor.environment = robot_base::RuntimeEnvironment::REAL;
+    auto step = [&](int key, State expected) {
+        robot_base::Command command;
+        command.key = key;
+        sensor.time += 0.002;
+        manager.SetSensorData(sensor);
+        manager.SetCommand(command);
+        manager.Step(0.002f, 0.02f);
+        if (manager.CurrentState() != expected || manager.CurrentFault().latched ||
+            manager.GetOutput().enable != (expected != State::POWER_OFF))
+            throw std::runtime_error("unexpected seat state or actuation");
+    };
+    step(robot_base::kCommandSeatedStartup, State::POWER_OFF);
+    if (!manager.SeatedStartup()) throw std::runtime_error("seat selection failed");
+    step(1, State::DAMP);
+    step(robot_base::kCommandSuspendedStartup, State::DAMP);
+    step(4, State::DAMP);  // Straight legs cannot start a seated HOME.
+    sensor.joint_pos = YAML::LoadFile(root + "/config/seat.yaml")["initial"].as<std::vector<double>>();
+    sensor.gyro[0] = 0.5;
+    step(4, State::DAMP);
+    sensor.gyro[0] = 0;
+    step(4, State::HOME);
+    for (int i = 0; i < 2600; ++i) step(0, State::HOME);
+    step(2, State::ZERO);
+    sensor.joint_pos.assign(29, 0);
+    for (int i = 0; i < 3200; ++i) step(0, State::ZERO);
+    if (!manager.SeatReady()) throw std::runtime_error("standing feedback rejected");
+    step(robot_base::kCommandSitDown, State::HOME);
+    step(1, State::DAMP);
+    step(-1, State::POWER_OFF);
+    step(robot_base::kCommandSuspendedStartup, State::POWER_OFF);
+    if (manager.SeatedStartup()) throw std::runtime_error("suspended selection failed");
+    step(1, State::DAMP);
+    step(4, State::HOME);
+}
+}  // namespace
+
 int main(int argc, char **argv) {
+    if (argc == 3) {
+        TestStartup(argv[1], argv[2]);
+        return 0;
+    }
     if (argc != 2) return 2;
     const std::string root = argv[1];
     const auto config = YAML::LoadFile(root + "/config/g1.yaml");
-    const auto seat = YAML::LoadFile(root + "/config/seat_sim.yaml");
+    const auto seat = YAML::LoadFile(root + "/config/seat.yaml");
     const auto limits = config["behavior_manager"]["safety"];
     // World coordinates are an offline drift measurement only. The controller cannot see the stool.
     const double window[] = {0.005, 0, 0.454, 0.045, 0.030, 0.017};

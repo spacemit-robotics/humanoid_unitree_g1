@@ -1,7 +1,8 @@
-# Fixed 302 mm seat, simulation only. Joint order follows g1.yaml.
+# Fixed 302 mm seat. Only initial and height describe the simulator spawn. Joint order follows g1.yaml.
 # Reference from G1 start_seat: q_pd = q + (tau_ff + kd * dq) / kp.
 # Each row contains seconds followed by 29 position targets (radians).
 # Only leg joint feedback and IMU are used to check posture. The operator positions the seat.
+rl_entry_duration: 0.08
 hip_pitch_joints: [left_hip_pitch_joint, right_hip_pitch_joint]
 knee_joints: [left_knee_joint, right_knee_joint]
 initial: [-1.475943, 0, 0, 1.950479, -0.474537, 0, -1.475943, 0, 0, 1.950479, -0.474537, 0, 0, 0, 0.075, -0.2, 0.04, 0, 0.4, 0, 0, 0, -0.2, -0.04, 0, 0.4, 0, 0, 0]

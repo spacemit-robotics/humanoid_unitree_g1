@@ -27,7 +27,9 @@ cmake --build output/build/g1_tests --target test_g1_seat
 ctest --test-dir output/build/g1_tests -R '^g1_seat$' --output-on-failure
 ```
 
-该测试加载真实场景和初始关节配置，禁用执行器，仿真 300 秒。前 5 秒用于自然沉降，之后每 100 步测量骨盆相对座面的漂移、倾角和速度。世界坐标仅用于此离线检查，运行时按钮与控制器不依赖这些坐标。网页切换阻尼、复位及起坐需另用三进程仿真验证。
+同一目标还提供 `ctest --test-dir output/build/g1_tests -R '^g1_seat_startup$' --output-on-failure`。该测试在构建目录内生成独立配置，用合成的实机反馈验证掉电切换、阻尼锁定、起坐、中断及恢复悬挂流程，不打开设备。需本地已有 stand 模型。
+
+`g1_seat` 加载真实场景和初始关节配置，禁用执行器，仿真 300 秒。前 5 秒用于自然沉降，之后每 100 步测量骨盆相对座面的漂移、倾角和速度。世界坐标仅用于此离线检查，运行时按钮与控制器不依赖这些坐标。网页切换阻尼、复位及起坐需另用三进程仿真验证。
 
 耦合测试需要 `resources/kinematics/` 下配套 CSV；策略测试需要 `policy/` 下模型。
 腰部测试同时加载 `g1_waist_triangles.csv`，独立计算三角平面及命令字段。
