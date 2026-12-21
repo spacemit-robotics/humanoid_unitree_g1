@@ -9,9 +9,13 @@ DRIVER_ARGS=()
 SCENE=""
 for ARG in "$@"; do
     case "$ARG" in
-        --stairs|--office)
+        --stairs|--office|--parkour)
             [[ -z "$SCENE" ]] || { echo "Specify only one simulation scene" >&2; exit 1; }
-            if [[ "$ARG" == --office ]]; then SCENE=scene_office.xml; else SCENE=scene_hiking_stairs.xml; fi
+            case "$ARG" in
+                --office) SCENE=scene_office.xml ;;
+                --parkour) SCENE=scene_parkour.xml ;;
+                --stairs) SCENE=scene_hiking_stairs.xml ;;
+            esac
             continue ;;
     esac
     if [[ -n "$BACKEND_OVERRIDE" ]]; then
@@ -22,7 +26,7 @@ for ARG in "$@"; do
         --sim) BACKEND_OVERRIDE=mujoco ;;
         --real) BACKEND_OVERRIDE=whole_body ;;
         --help|-h)
-            echo "Usage: run_driver_g1.sh [--sim|--real] [--stairs|--office]"
+            echo "Usage: run_driver_g1.sh [--sim|--real] [--stairs|--office|--parkour]"
             exit 0 ;;
         *) echo "Unknown option: $ARG" >&2; exit 1 ;;
     esac

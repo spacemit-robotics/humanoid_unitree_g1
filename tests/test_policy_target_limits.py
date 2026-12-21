@@ -34,15 +34,24 @@ class PolicyTargetLimitsTest(unittest.TestCase):
                 self.assertAlmostEqual(value, bound, places=9, msg=f"{name}[{index}]")
         self.assertEqual(settings.get("target_limit_margin", 0.0), 0.0, name)
 
-    def test_every_model_policy_is_bounded(self):
+    def assert_policy_targets(self, name, settings):
+        if name in ("instinct_walk", "instinct_tracker"):
+            self.assertEqual(settings["enabled_in"], ["sim"])
+            self.assertEqual(settings["policy_adapter"]["type"], "instinctmj")
+            self.assertNotIn("target_position_lower", settings)
+            self.assertNotIn("target_position_upper", settings)
+        else:
+            self.assert_hardware_envelope(name, settings)
+
+    def test_every_model_policy_target_config(self):
         model_policies = [name for name, settings in self.policies.items()
                           if "model_path" in settings]
         self.assertGreaterEqual(len(model_policies), 11)
         for name in model_policies:
             with self.subTest(policy=name):
-                self.assert_hardware_envelope(name, self.policies[name])
+                self.assert_policy_targets(name, self.policies[name])
 
-    def test_selectable_and_action_policies_are_bounded(self):
+    def test_selectable_and_action_policy_targets(self):
         catalog = self.config["rl_policy"]["onnx_infer"]
         reachable = set(catalog["policy_names"])
         for settings in self.policies.values():
@@ -54,7 +63,7 @@ class PolicyTargetLimitsTest(unittest.TestCase):
             with self.subTest(policy=name):
                 settings = self.policies[name]
                 if "model_path" in settings:
-                    self.assert_hardware_envelope(name, settings)
+                    self.assert_policy_targets(name, settings)
                 else:
                     self.assertIn("policy_actions", settings, name)
 

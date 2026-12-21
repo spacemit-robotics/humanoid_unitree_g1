@@ -48,10 +48,12 @@ class AudioAssetsTest(unittest.TestCase):
         for silent in ("state.HOME", "state.ZERO", "state.RL", "state.SAFETY"):
             self.assertNotIn(silent, clips)
         catalog = machine["rl_policy"]["onnx_infer"]
-        # Watch runs only in simulation, where the launcher does not start operator_audio.
-        self.assertEqual(catalog["policies"]["watch_your_step"]["enabled_in"], ["sim"])
+        # The launcher does not start operator_audio in simulation.
+        silent_policies = {"watch_your_step", "parkour"}
+        for name in silent_policies:
+            self.assertEqual(catalog["policies"][name]["enabled_in"], ["sim"])
         self.assertEqual({key.removeprefix("policy.") for key in clips if key.startswith("policy.")},
-                         set(catalog["policy_names"]) - {"watch_your_step"})
+                         set(catalog["policy_names"]) - silent_policies)
         self.assertEqual(clips["policy.hiking"], "hiking_mode.wav")
         self.assertEqual(clips["policy.bfm_zero"], "bfm_zero_mode.wav")
         rgbd = yaml.safe_load((PACKAGE / "config/g1_rgbd.yaml").read_text())
