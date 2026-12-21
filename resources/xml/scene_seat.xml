@@ -4,7 +4,7 @@
 
   <!-- 包含机器人模型 -->
   <include file="g1_29dof_rev_1_0.xml"/>
-  <!-- Reduce slow tangential contact drift while the unpowered pelvis rests on the guides. -->
+  <!-- Reduce tangential contact drift at the seat and feet. -->
   <option cone="elliptic" impratio="10"/>
 
   <!-- 场景视觉设置 -->
@@ -26,17 +26,13 @@
   <worldbody>
     <light pos="1 0 3.5" dir="0 0 -1" directional="true"/>
     <geom name="floor" size="200 200 5.0" type="plane" material="groundplane" friction="1.2 0.02 0.001"/>
-    <geom name="plate" type="box" pos="-0.155 0 0.006" size="0.18 0.16 0.006" friction="0.85 0.005 0.0001" rgba="0.15 0.22 0.27 1.0"/>
-    <geom name="base" type="box" pos="-0.0325 0 0.137" size="0.0575 0.15 0.125" friction="0.85 0.005 0.0001" rgba="0.24 0.32 0.38 1.0"/>
-    <geom name="padL" type="box" pos="0.0005 0.034 0.282" size="0.0605 0.021 0.02" friction="0.85 0.005 0.0001" rgba="0.11 0.46 0.46 1.0"/>
-    <geom name="backL" type="box" pos="-0.075 0.034 0.3145" size="0.015 0.021 0.0525" friction="0.85 0.005 0.0001" rgba="0.11 0.46 0.46 1.0"/>
-    <geom name="lipL" type="box" pos="0.073 0.054 0.3205" size="0.012 0.004 0.0585" friction="0.85 0.005 0.0001" rgba="0.11 0.46 0.46 1.0"/>
-    <geom name="wingL" type="box" pos="0.0375 0.11 0.282" size="0.0775 0.04 0.02" friction="0.85 0.005 0.0001" rgba="0.11 0.46 0.46 1.0"/>
-    <geom name="heelL" type="box" pos="0.0675 0.115 0.008" size="0.0425 0.06 0.008" friction="0.85 0.005 0.0001" rgba="0.3 0.48 0.55 1.0"/>
-    <geom name="padR" type="box" pos="0.0005 -0.034 0.282" size="0.0605 0.021 0.02" friction="0.85 0.005 0.0001" rgba="0.11 0.46 0.46 1.0"/>
-    <geom name="backR" type="box" pos="-0.075 -0.034 0.3145" size="0.015 0.021 0.0525" friction="0.85 0.005 0.0001" rgba="0.11 0.46 0.46 1.0"/>
-    <geom name="lipR" type="box" pos="0.073 -0.054 0.3205" size="0.012 0.004 0.0585" friction="0.85 0.005 0.0001" rgba="0.11 0.46 0.46 1.0"/>
-    <geom name="wingR" type="box" pos="0.0375 -0.11 0.282" size="0.0775 0.04 0.02" friction="0.85 0.005 0.0001" rgba="0.11 0.46 0.46 1.0"/>
-    <geom name="heelR" type="box" pos="0.0675 -0.115 0.008" size="0.0425 0.06 0.008" friction="0.85 0.005 0.0001" rgba="0.3 0.48 0.55 1.0"/>
+    <!-- Fixed flat support. Only height and front edge are relevant to the trial. -->
+    <geom name="flight_case" type="box" pos="-0.139 0 0.185" size="0.2 0.20 0.185"
+          friction="0.85 0.005 0.0001" rgba="0.15 0.22 0.27 1"/>
   </worldbody>
+  <equality>
+    <!-- Simulate the operator holding the torso upright until seated recovery takes over. -->
+    <weld name="startup_support" body1="world" body2="torso_link"
+          relpose="-0.0039635 0 0.567922 0.9999875 0 0.005 0" solref="0.005 1"/>
+  </equality>
 </mujoco>

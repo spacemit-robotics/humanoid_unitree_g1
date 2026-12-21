@@ -78,7 +78,7 @@ int main(int argc, char **argv) {
     const auto seat = YAML::LoadFile(root + "/config/seat.yaml");
     const auto limits = config["behavior_manager"]["safety"];
     // World coordinates are an offline drift measurement only. The controller cannot see the stool.
-    const double window[] = {0.005, 0, 0.454, 0.045, 0.030, 0.017};
+    const double window[] = {0, 0, seat["height"].as<double>(), 0.045, 0.030, 0.017};
     const auto joints = seat["initial"].as<std::vector<double>>();
     const auto scene = root + "/resources/xml/scene_seat.xml";
     char error[1024] = {};
@@ -88,6 +88,11 @@ int main(int argc, char **argv) {
         std::cerr << "Invalid launch seat model or profile: " << error << '\n';
         return 1;
     }
+    const int box = mj_name2id(model.get(), mjOBJ_GEOM, "flight_case");
+    const int support = mj_name2id(model.get(), mjOBJ_EQUALITY, "startup_support");
+    if (box < 0 || support < 0 || !model->eq_active0[support] ||
+        std::abs(model->geom_pos[3 * box + 2] + model->geom_size[3 * box + 2] - 0.37) > 1e-6)
+        throw std::runtime_error("expected 370 mm case and initial torso support");
     model->opt.timestep = config["simulation"]["mujoco"]["sim_dt"].as<double>();
     model->opt.disableflags |= mjDSBL_ACTUATION;
     std::unique_ptr<mjData, decltype(&mj_deleteData)> data(mj_makeData(model.get()), mj_deleteData);
@@ -116,5 +121,5 @@ int main(int argc, char **argv) {
             return 1;
         }
     }
-    std::cout << "Unpowered seat remained aligned for " << data->time << " s\n";
+    std::cout << "Supported pose remained aligned for " << data->time << " s\n";
 }

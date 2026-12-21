@@ -8,7 +8,7 @@ usage() {
     echo "Usage: run_g1.sh --sim [--stairs|--office|--parkour|--seat] [--no-tui] [--terminal-only] [--listen ADDRESS] [--public-url URL]"
     echo "       run_g1.sh --real [--tui] [--listen ADDRESS] [--public-url URL]"
     echo "仿真默认启动 TUI；实机默认启动三个核心进程，网页和 App 共用 HMI。"
-    echo "--seat 从固定启动凳开始，限 MuJoCo 仿真。"
+    echo "--seat 从 37 cm 航空箱平面开始，限 MuJoCo 仿真。"
     echo "--stairs 使用 16 cm 直梯；--office 使用办公室三跑楼梯。--parkour 使用跑酷综合场。场景不改变运控模型。"
 }
 
