@@ -52,7 +52,6 @@ perception:
 ```bash
 source /opt/ros/humble/setup.bash
 python3 middleware/ros2/control/humanoid/scripts/g1/realsense_depth_zmq.py \
-  --sdk-config application/native/humanoid_unitree_g1/config/g1.yaml \
   --mode control --clock-endpoint tcp://192.168.60.153:5561
 ```
 
@@ -72,7 +71,7 @@ python3 middleware/ros2/control/humanoid/scripts/g1/realsense_depth_zmq.py \
 未编入深度发布模块的 driver 仍可运行普通 MuJoCo 仿真。
 
 实机由大脑桥接使用 ZMQ PUB 发布，小脑 control 通过有线网络订阅。
-大脑从同一帧生成 Hiking 和跑酷两路光轴深度，复用采集时间。实机跑酷在模型视角标定与硬件验证前保持仅仿真可选。
+大脑只发送重采样后的 `64×36` 深度，小脑无需接收完整 ROS 图像。
 
 ## 相机与模型输入
 

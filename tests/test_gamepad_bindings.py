@@ -135,6 +135,15 @@ class GamepadBindingsTest(unittest.TestCase):
         self.assertEqual(planners[0]["sonic_planner"], planners[1]["sonic_planner"])
         self.assertEqual(catalog["policies"]["dance_mode"]["enabled_in"], ["sim"])
 
+    def test_parkour_is_simulation_only(self):
+        parkour = self.config["rl_policy"]["onnx_infer"]["policies"]["parkour"]
+        for action in parkour["policy_actions"]["actions"].values():
+            self.assertEqual(action["enabled_in"], ["sim"])
+        sources = self.config["operator_service"]["camera_preview"]["sources"]
+        preview = {source["policy"]: source for source in sources}
+        self.assertNotIn("real_rtsp", preview["parkour"])
+        self.assertIn("real_rtsp", preview["hiking"])
+
     def test_parkour_uses_one_locoft_actor_and_shared_planner(self):
         policies = self.config["rl_policy"]["onnx_infer"]["policies"]
         self.assertIn("scene_parkour.xml", self.config["simulation"]["mujoco"]["scene_files"])

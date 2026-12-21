@@ -85,7 +85,7 @@ operator_service:
     port: 8889
     sources:
       - {policy: hiking, sim_preview: "tcp://127.0.0.1:5563", real_rtsp: "rtsp://192.168.60.1:18554/hiking"}
-      - {policy: parkour, sim_preview: "tcp://127.0.0.1:5565", preview_input: instinct_walk, real_rtsp: "rtsp://192.168.60.1:18554/parkour"}
+      - {policy: parkour, sim_preview: "tcp://127.0.0.1:5565", preview_input: instinct_walk}
   bind_address: "127.0.0.1"
   port: 8766
   # Phone control configuration: ../docs/phone_teleop.md.
@@ -191,7 +191,6 @@ audio_prompts:
     policy.supermimic_mode: supermimic_mode.wav
     policy.hiking: hiking_mode.wav
     policy.bfm_zero: bfm_zero_mode.wav
-    policy.parkour: hiking_mode.wav
     action.handshake: greeting_handshake.wav
     action.sm_handshake: greeting_handshake.wav
     action.wave_high: greeting_wave_high.wav
@@ -281,8 +280,8 @@ perception:
       robot_root: pelvis
       clock: robot
       timeout_s: 0.2
-      endpoint: tcp://192.168.60.1:5564
-      sim_endpoint: tcp://127.0.0.1:5564
+      endpoint: &parkour_sim_endpoint tcp://127.0.0.1:5564
+      sim_endpoint: *parkour_sim_endpoint
       profile: instinctmj-optical-v1
       body: torso_link
       camera: instinct_camera
@@ -306,12 +305,6 @@ perception:
     endpoint: "tcp://192.168.60.1:5560"
     clock: robot
     timeout_s: 0.2
-  depth_bridge:
-    # CameraInfo supplies the intrinsics; this stream specifies the physical optical pose.
-    source: perception.depth
-    outputs:
-      - {stream: perception.depth, bind: "tcp://0.0.0.0:5560"}
-      - {stream: perception.streams.parkour_camera, bind: "tcp://0.0.0.0:5564"}
   clock:
     publish: true           # 小脑 driver 的只读 IMU 时间锚点服务
     endpoint: "tcp://0.0.0.0:5561"  # 大脑连接 tcp://192.168.60.153:5561

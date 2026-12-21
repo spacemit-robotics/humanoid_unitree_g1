@@ -41,6 +41,8 @@ def main():
     media["paths"] = {}
     sources = preview.get("sources", [preview])
     for source in sources:
+        if not simulated and not source.get("real_rtsp"):
+            continue
         name = "preview_" + source["policy"] if "sources" in preview else "preview"
         media["authInternalUsers"][0]["permissions"].extend(
             {"action": action, "path": name} for action in ("read", "publish"))
@@ -61,6 +63,8 @@ def main():
             path = {"source": source["real_rtsp"], "sourceOnDemand": True, "rtspTransport": "tcp",
                     "sourceOnDemandCloseAfter": "1s"}
         media["paths"][name] = path
+    if not media["paths"]:
+        return
     with tempfile.NamedTemporaryFile(mode="w", suffix=".yml") as conf:
         yaml.safe_dump(media, conf)
         conf.flush()
