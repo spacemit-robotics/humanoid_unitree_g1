@@ -26,14 +26,26 @@ K3 上按 `components/model_zoo/vla/README.md` 安装配套的 `mtmd-vla.h`、`l
 
 ## 场景
 
-`run_g1.sh` 和 `run_driver_g1.sh` 用选项选择场景，场景不改变所选模型：
+`run_g1.sh` 和 `run_driver_g1.sh` 用选项选择场景，场景不改变所选模型。平地场景随仓库提供。首次使用移动操作场景时，在 SDK 根目录执行：
+
+```bash
+bash application/native/humanoid_unitree_g1/scripts/download_scenes_g1.sh locomanilab
+```
+
+脚本校验并安装 LocoManiLab v1.0 的 50 个固定场景。离线安装时在命令末尾追加压缩包路径。
+模型和场景分开下载，普通运控无需安装此包。
 
 | 选项 | 场景文件 | 内容 |
 | --- | --- | --- |
 | `--dex3` | `resources/xml/scene_dex3.xml` | 平地；G1 带 Dex3-1 灵巧手和头部相机 |
-| `--kitchen` | `resources/xml/scene_kitchen.xml` | 厨房，任务为打开面前的冰箱门；机器人同上 |
+| `--kitchen` | `resources/xml/scene_lml_ithor_kitchen_open_fridge_13.xml` | 厨房，任务为打开面前的冰箱门；机器人同上 |
 
-这两个场景用启动选项选择：窗口里按 `Tab` 的场景菜单只在同一机器人模型、同一仿真步长的场景间
+其它任务按 `resources/scenes/locomanilab/manifest.json` 的 `xml` 文件名去掉 `scene_lml_` 和 `.xml`
+选择，例如 `run_g1.sh --sim --lml=ithor_bedroom_open_drawer_329`。此选项只选择仿真环境，
+规划器指令仍需与任务匹配。清单中 `success_check` 为空的场景没有 SDK 自动成功判定。
+Holodeck 117 省略了两幅仅限非商业使用的挂画，素材来源与授权见包内 `scenes/locomanilab/NOTICE.txt`。
+
+用启动选项选择场景：窗口里按 `Tab` 的场景菜单只在同一机器人模型、同一仿真步长的场景间
 切换，带手的模型和厨房场景的步长都与默认场景不同。按 `Backspace` 在当前场景重新启动。
 
 带手的机器人模型是 `resources/xml/g1_29dof_dex3_rev_1_0.xml`：身体 29 个关节与
@@ -42,7 +54,10 @@ K3 上按 `components/model_zoo/vla/README.md` 安装配套的 `mtmd-vla.h`、`l
 middle_0、middle_1）。场景里没有手指执行器时这组配置不起作用。头部相机 `head_camera`
 固定在躯干上，经 `simulation.mujoco.cameras` 发布为相机流 `ego_view`（320×240，20 fps）。
 
-厨房场景由脚本从本地的 LocoManiLab 生成，生成的 XML 和资源（约 32 MB）不纳入 Git：
+### 从源码导出单个场景（可选）
+
+开发时也可以用本地 LocoManiLab 导出，生成的文件不纳入 Git。未安装场景包时，
+`--kitchen` 仍可使用以下命令生成的 `scene_kitchen.xml`。
 
 ```bash
 # python 取能运行 LocoManiLab 仿真的环境（带该检出配套的 mujoco、robosuite 和 robocasa）
@@ -50,8 +65,8 @@ PYTHONNOUSERSITE=1 python -u application/native/humanoid_unitree_g1/scripts/expo
   --locomanilab /path/to/LocoManiLab
 ```
 
-脚本用 LocoManiLab 的仿真环境生成任务 `IThorKitchenOpenFridge` 的 13 号场景，写出
-`resources/xml/scene_kitchen.xml` 和 `resources/scenes/kitchen/`：
+脚本默认导出任务 `IThorKitchenOpenFridge` 的 13 号场景，写出 `resources/xml/scene_kitchen.xml`
+和 `resources/scenes/kitchen/`：
 
 - 场景坐标系取该任务重置后机器人所在的位置和朝向，机器人从原点面向 +X 出生；
 - 场景的碰撞 geom 放在分组 3，外观 geom 保持原分组，相机流只画分组 1 和 2；
@@ -59,7 +74,6 @@ PYTHONNOUSERSITE=1 python -u application/native/humanoid_unitree_g1/scripts/expo
 - 任务的判定条件写入 `<custom>`：冰箱门开度不低于 0.5 并保持 1 s，初始开度 0.1。
 
 厨房场景约 3000 个 geom，`g1.yaml` 的 `simulation.mujoco.scenes` 为它把仿真步长设为 2 ms。
-生成的场景和资源来自 LocoManiLab 及其引用的 RoboCasa、AI2-THOR 资源，按各自许可使用。
 
 ## 运行
 

@@ -38,6 +38,8 @@ __pycache__/
 /resources/arm_interactions/manifest.json
 /resources/arm_interactions/**/*.yaml
 
-# Scenes exported from LocoManiLab by scripts/export_kitchen_scene.py.
+# Local exports and optional LocoManiLab scene packs.
 /resources/scenes/
+/resources/.locomanilab.*/
+/resources/xml/scene_lml_*.xml
 /resources/xml/scene_kitchen.xml

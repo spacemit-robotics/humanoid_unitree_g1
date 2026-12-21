@@ -179,9 +179,25 @@ def build_scene(mujoco, environment, checkout, name, robot_model):
     for pair in source.find("contact") if source.find("contact") is not None else ():
         if not any(is_robot(pair.get(key)) for key in ("body1", "body2", "geom1", "geom2")):
             contact.append(pair)
-    for section in ("equality", "tendon"):
-        if source.find(section) is not None and len(source.find(section)):
-            raise RuntimeError(f"the task has {section} constraints, which this export does not carry over")
+    equality = source.find("equality")
+    if equality is not None and len(equality):
+        # Fixed-base tasks enable body-to-world welds only after reset. Express the
+        # new robot-relative world frame in the welded body's local coordinates.
+        world_pos = np.zeros(3)
+        world_quat = np.zeros(4)
+        mujoco.mju_negPose(world_pos, world_quat, frame_position, frame_quaternion)
+        for weld in equality:
+            if weld.tag != "weld" or weld.get("body2") or not weld.get("body1"):
+                raise RuntimeError("only body-to-world weld constraints can be exported")
+            index = compiled.equality(weld.get("name")).id
+            rel = compiled.eq_data[index]
+            pose = np.zeros(7)
+            mujoco.mju_mulPose(pose[:3], pose[3:], rel[3:6], rel[6:10], world_pos, world_quat)
+            weld.set("relpose", numbers(pose))
+            weld.set("active", "true" if environment.sim.data.eq_active[index] else "false")
+        scene.append(equality)
+    if source.find("tendon") is not None and len(source.find("tendon")):
+        raise RuntimeError("the task has tendon constraints, which this export does not carry over")
     return scene, frame_position, frame_quaternion, file_count, total_bytes
 
 

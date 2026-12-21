@@ -46,8 +46,12 @@ def main(argv=None):
     parser.add_argument("--idle-policy", help="Override action-mode standby policy in the test copy")
     parser.add_argument("--no-lock-memory", action="store_true",
                         help="Disable thread memory locking in the test copy (hosts with a low RLIMIT_MEMLOCK)")
-    parser.add_argument("--scene", choices=["stairs", "office", "dex3", "kitchen"],
-                        help="Simulation scene; defaults to the flat scene of the machine configuration")
+    machine = Path(__file__).resolve().parents[2]
+    scenes = ["stairs", "office", "dex3", "kitchen"]
+    scenes.extend("lml=" + path.stem[len("scene_lml_"):] for path in
+                  sorted((machine / "resources/xml").glob("scene_lml_*.xml")))
+    parser.add_argument("--scene", choices=scenes, metavar="SCENE",
+                        help="stairs, office, dex3, kitchen or lml=TASK from the installed scene pack")
     parser.add_argument("--vla-replay", type=Path,
                         help="Start vla_runtime replaying the action chunks of this NPZ file")
     parser.add_argument("--vla-replay-latency", type=float, default=400.0,
@@ -56,7 +60,6 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.vla_replay and not args.vla_replay.is_file():
         parser.error("--vla-replay must name an existing NPZ file")
-    machine = Path(__file__).resolve().parents[2]
     sdk = machine.parents[2]
     build = sdk / "output/build/g1_policy_tests"
     subprocess.run(["cmake", "-S", str(Path(__file__).parent), "-B", str(build)], check=True)

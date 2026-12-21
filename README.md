@@ -78,9 +78,10 @@ PC 额外安装 `libzmq3-dev libegl1-mesa-dev`。
 
 大脑进程 `vla_runtime`（GR00T N1.7）根据头部相机图像和任务指令，给“SONIC v1.1 运控”提供
 动作隐变量和 Dex3-1 手指目标。`--dex3` 选择带灵巧手和头部相机的平地场景，`--kitchen`
-选择厨房场景（需先用脚本生成）。PC 上可用已录制的动作段回放。
+选择厨房场景。PC 上可用已录制的动作段回放。
 
 ```bash
+output/staging/bin/download_scenes_g1.sh locomanilab         # 首次下载场景包
 output/staging/bin/run_g1.sh --sim --kitchen                  # 终端 1
 output/staging/bin/run_vla_g1.sh --replay chunks.npz          # 终端 2
 ```
@@ -204,7 +205,7 @@ run_g1.sh --real --tui
 | `config/g1.yaml` | 仿真与实机共用的主配置，包括状态机、策略、遥控和日志 |
 | `config/g1_hardware.yaml` | 电机总线、关节映射、腰踝耦合及 IMU 安装配置 |
 | `resources/xml/`、`resources/urdf/`、`resources/meshes/` | 仿真与结构资源 |
-| `resources/scenes/` | 脚本生成的场景资源，不纳入 Git |
+| `resources/scenes/` | [LocoManiLab 仿真场景](docs/vision_task.md#场景)，按需运行 `download_scenes_g1.sh locomanilab` 下载 |
 | `resources/kinematics/` | 腰踝耦合标定数据接口，数据单独提供 |
 | `policy/` | 模型与参考动作，按 YAML 路径放置 |
 | `resources/arm_interactions/`、`resources/audio/` | 可选交互动作与内置提示音 |

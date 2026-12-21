@@ -89,7 +89,9 @@ python3 -B application/native/humanoid_unitree_g1/tests/policies/test_runtime.py
 ```
 
 `--scene` 选择 `stairs`、`office`、`dex3` 或 `kitchen`，不指定时使用机型配置的场景；厨房场景
-需先按[视觉任务说明](../../docs/vision_task.md)生成。`--vla-replay <文件>` 在仿真启动后运行
+需先按[视觉任务说明](../../docs/vision_task.md)下载。其他已安装任务可用
+`--scene lml=ithor_bedroom_open_laptop_329` 等场景参数，任务指令与动作回放需另行匹配。
+`--vla-replay <文件>` 在仿真启动后运行
 `run_vla_g1.sh --replay`，按文件里的动作段发布，`--vla-replay-latency <毫秒>` 给出每段的耗时
 （默认 400）；相机流、状态和动作段使用测试副本里的独立端口，日志在输出目录的 `vla.log`。
 回放文件里的动作段用完后大脑进程退出，规划器随后因等不到新的一段进入失败状态并回到待命，
