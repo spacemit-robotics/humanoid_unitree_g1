@@ -7,7 +7,6 @@
  */
 
 #include <cmath>
-#include <fstream>
 #include <iostream>
 #include <memory>
 #include <stdexcept>
@@ -21,13 +20,9 @@
 
 namespace {
 // No device manager, transport or motor commands. Exercise the driver-reported REAL path in memory.
-void TestStartup(const std::string &root, const std::string &copy) {
+void TestStartup(const std::string &root) {
     using State = behavior_manager::StateName;
-    auto cfg = YAML::LoadFile(root + "/config/g1.yaml");
-    cfg["robot_base"]["robot_dir"] = root;
-    cfg["behavior_manager"]["seat"]["enabled_in"] = YAML::Load("[real]");
-    std::ofstream(copy) << cfg;
-    behavior_manager::BehaviorManagerClass manager(copy);
+    behavior_manager::BehaviorManagerClass manager(root + "/config/g1.yaml");
     manager.Init();
     auto sensor = robot_base::RobotData::Create(29);
     sensor.environment = robot_base::RuntimeEnvironment::REAL;
@@ -42,10 +37,13 @@ void TestStartup(const std::string &root, const std::string &copy) {
             manager.GetOutput().enable != (expected != State::POWER_OFF))
             throw std::runtime_error("unexpected seat state or actuation");
     };
+    step(0, State::POWER_OFF);
+    if (manager.SeatedStartup()) throw std::runtime_error("expected suspended startup by default");
     step(robot_base::kCommandSeatedStartup, State::POWER_OFF);
     if (!manager.SeatedStartup()) throw std::runtime_error("seat selection failed");
     step(1, State::DAMP);
     step(robot_base::kCommandSuspendedStartup, State::DAMP);
+    if (!manager.SeatedStartup()) throw std::runtime_error("startup changed while powered");
     step(4, State::DAMP);  // Straight legs cannot start a seated HOME.
     sensor.joint_pos = YAML::LoadFile(root + "/config/seat.yaml")["initial"].as<std::vector<double>>();
     sensor.gyro[0] = 0.5;
@@ -53,11 +51,26 @@ void TestStartup(const std::string &root, const std::string &copy) {
     sensor.gyro[0] = 0;
     step(4, State::HOME);
     for (int i = 0; i < 2600; ++i) step(0, State::HOME);
-    step(2, State::ZERO);
-    sensor.joint_pos.assign(29, 0);
-    for (int i = 0; i < 3200; ++i) step(0, State::ZERO);
+    // Match the pre-RL continuity check at the G1 control period with ideal tracking.
+    auto follow = [&](int key, State state) {
+        step(key, state);
+        const auto &target = manager.GetOutput().target_pos;
+        for (size_t i = 0; i < target.size(); ++i) {
+            const double delta = target[i] - sensor.joint_pos[i];
+            if (!std::isfinite(delta) || std::abs(delta) >= 0.01)
+                throw std::runtime_error("discontinuous seat target at joint " + std::to_string(i));
+            sensor.joint_vel[i] = delta / 0.002;
+            sensor.joint_pos[i] = target[i];
+        }
+    };
+    follow(2, State::ZERO);
+    for (int i = 0; i < 3200; ++i) follow(0, State::ZERO);
     if (!manager.SeatReady()) throw std::runtime_error("standing feedback rejected");
-    step(robot_base::kCommandSitDown, State::HOME);
+    step(4, State::ZERO);  // Generic HOME must not initiate a descent.
+    follow(robot_base::kCommandSitDown, State::HOME);
+    for (int i = 0; i < 3300; ++i) follow(0, State::HOME);
+    if (manager.CurrentInteractionStatus().progress < 1) throw std::runtime_error("return to seat incomplete");
+    follow(2, State::ZERO);
     step(1, State::DAMP);
     step(-1, State::POWER_OFF);
     step(robot_base::kCommandSuspendedStartup, State::POWER_OFF);
@@ -68,8 +81,8 @@ void TestStartup(const std::string &root, const std::string &copy) {
 }  // namespace
 
 int main(int argc, char **argv) {
-    if (argc == 3) {
-        TestStartup(argv[1], argv[2]);
+    if (argc == 3 && std::string(argv[2]) == "--startup") {
+        TestStartup(argv[1]);
         return 0;
     }
     if (argc != 2) return 2;

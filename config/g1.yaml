@@ -357,7 +357,7 @@ simulation:
 behavior_manager:
   seat:
     profile: config/seat.yaml
-    enabled_in: [sim]  # 实机验收前保留默认悬挂启动，可显式加入 real。
+    enabled_in: [sim, real]  # 启动时默认悬挂，掉电后可选坐姿。
   policy_switch:
     timeout_s: 300.0  # Includes the longest configured reference (244.44 s).
   safety:

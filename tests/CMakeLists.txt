@@ -93,6 +93,6 @@ if(G1_TEST_SEAT)
     target_include_directories(test_g1_seat PRIVATE ${MUJOCO_INCLUDE_DIR} "${STAGING}/include")
     target_link_libraries(test_g1_seat PRIVATE ${MUJOCO_LIB} ${BEHAVIOR_LIBRARY} ${ROBOT_BASE_LIBRARY} yaml-cpp)
     add_test(NAME g1_seat_startup COMMAND test_g1_seat "${CMAKE_CURRENT_SOURCE_DIR}/.."
-        "${CMAKE_CURRENT_BINARY_DIR}/seat_feedback.yaml")
+        --startup)
     add_test(NAME g1_seat COMMAND test_g1_seat "${CMAKE_CURRENT_SOURCE_DIR}/..")
 endif()

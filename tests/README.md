@@ -27,7 +27,7 @@ cmake --build output/build/g1_tests --target test_g1_seat
 ctest --test-dir output/build/g1_tests -R '^g1_seat$' --output-on-failure
 ```
 
-同一目标还提供 `ctest --test-dir output/build/g1_tests -R '^g1_seat_startup$' --output-on-failure`。该测试在构建目录内生成独立配置，用合成的实机反馈验证掉电切换、阻尼锁定、起坐、中断及恢复悬挂流程，不打开设备。需本地已有 stand 模型。
+同一目标还提供 `ctest --test-dir output/build/g1_tests -R '^g1_seat_startup$' --output-on-failure`。该测试直接加载机型的 `config/g1.yaml`，用合成的实机反馈验证默认悬挂、掉电切换、阻尼锁定、起身和显式返座的目标连续性、中断及恢复悬挂流程，不打开设备。需本地已有 stand 模型。
 
 `g1_seat` 加载真实场景和初始关节配置，检查箱高 370 mm，禁用执行器并保留模拟人工扶正的躯干约束，仿真 300 秒。此项只验证等待接管时的姿态，不能证明卸力后能独自坐稳。前 5 秒用于自然沉降，之后每 100 步测量骨盆相对座面的漂移、倾角和速度。世界坐标仅用于此离线检查，运行时按钮与控制器不依赖这些坐标。网页切换阻尼、复位及起坐需另用三进程仿真验证。
 
