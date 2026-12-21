@@ -12,7 +12,7 @@ output/build/g1_policy_tests/test_policy_catalog application/native/humanoid_uni
 ```
 
 逐个加载配置中的 ONNX，按各自的观测、动作映射和参考协议推理，检查维度和有限数值。
-BFM-Zero 还检查仿真和实机菜单、动作计时、保持和取消。该测试不包含物理仿真。
+BFM-Zero 还检查默认配置下的腰部侧倾速度脉冲响应、四帧历史、仿真和实机菜单、仿真专属动作与起身阶段的倾角范围、动作计时、保持和取消。该测试不包含物理仿真。
 
 ## 三进程仿真
 

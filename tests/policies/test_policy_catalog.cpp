@@ -19,31 +19,40 @@
 #include "robot_base.h"
 
 namespace {
-void CheckBfmCatalog(const robot_base::YamlFile &yaml) {
+void CheckBfmCatalog(const robot_base::YamlFile &yaml,
+    const behavior_manager::policy_adapter::Config &protocol) {
     using Env = robot_base::RuntimeEnvironment;
     const std::string base = "rl_policy.onnx_infer.policies.bfm_zero";
     const auto policy = robot_base::EnvironmentSet::FromYaml(yaml, base + ".enabled_in");
     const auto catalog = yaml.Read<std::string>(base + ".policy_adapter.catalog").value();
     const auto names = yaml.Read<std::vector<std::string>>(catalog + ".action_names").value();
     const std::set<std::string> actions(names.begin(), names.end());
-    const std::string supine = "fallAndGetUp1_subject4_3350";
+    const std::set<std::string> simulation_only = {
+        "reward_move-ego-90-0p3_0", "reward_spin-arms-5-l-l_0", "walk3_subject3_9044",
+        "fallAndGetUp1_subject4_2193", "fallAndGetUp1_subject4_2230", "ground_goal", "fallAndGetUp1_subject4_3350"};
     if (!policy.Allows(Env::SIMULATION) || !policy.Allows(Env::REAL))
         throw std::runtime_error("BFM-Zero must be selectable in both environments");
-    if (names.size() != 18 || actions.size() != 18 || !actions.count(supine) || actions.count("natural_stand") ||
+    if (protocol.bfm_zero.sim_only_actions != simulation_only ||
+        names.size() != 18 || actions.size() != 18 || actions.count("natural_stand") ||
+        !std::includes(actions.begin(), actions.end(), simulation_only.begin(), simulation_only.end()) ||
         actions.count("reward_move-ego-0-0_0") || actions.count("tracking_walk"))
         throw std::runtime_error("Unexpected BFM-Zero action menu");
     for (const auto &name : actions) {
         const auto enabled = robot_base::EnvironmentSet::FromYaml(yaml, catalog + ".actions." + name + ".enabled_in");
-        if (!enabled.Allows(Env::SIMULATION) || enabled.Allows(Env::REAL) != (name != supine))
+        const bool shared = !simulation_only.count(name);
+        if (!enabled.Allows(Env::SIMULATION) || enabled.Allows(Env::REAL) != shared ||
+            enabled.Allows(Env::UNKNOWN) != shared)
             throw std::runtime_error("Unexpected BFM-Zero action availability: " + name);
     }
 }
 
 void CheckBfmActions(behavior_manager::policy_adapter::PolicyAdapter &adapter,
     const behavior_manager::policy_adapter::Config &protocol,
-    const robot_base::RobotData &r, rl_policy::PolicyExecutor &executor) {
+    robot_base::RobotData r, rl_policy::PolicyExecutor &executor) {
     using Op = robot_base::InteractionRequest::Operation;
     using Phase = robot_base::InteractionStatus::Phase;
+    using Env = robot_base::RuntimeEnvironment;
+    r.environment = Env::SIMULATION;
     adapter.HandleInteractionRequest({1, Op::START, "missing_goal"}, 0.0);
     if (adapter.GetInteractionStatus().request_accepted ||
         adapter.GetInteractionStatus().phase != Phase::REJECTED)
@@ -53,6 +62,10 @@ void CheckBfmActions(behavior_manager::policy_adapter::PolicyAdapter &adapter,
         adapter.HandleInteractionRequest({sequence++, Op::START, entry.name}, 0.0);
         if (!adapter.GetInteractionStatus().request_accepted)
             throw std::runtime_error("Ordinary simulation rejected configured action: " + entry.name);
+        adapter.PrepareInputs(r, 0.0, executor);
+        const bool exclusive = protocol.bfm_zero.sim_only_actions.count(entry.name) != 0;
+        if (adapter.SimulationActionLimits().has_value() != exclusive)
+            throw std::runtime_error("Incorrect simulation attitude limits: " + entry.name);
     }
     adapter.HandleInteractionRequest({sequence++, Op::START, "dance1_subject3_4024"}, 5.0);
     adapter.PrepareInputs(r, 6.5, executor);
@@ -64,19 +77,53 @@ void CheckBfmActions(behavior_manager::policy_adapter::PolicyAdapter &adapter,
     if (done.phase != Phase::FINISHED || done.progress != 1 || done.action != "dance1_subject3_4024")
         throw std::runtime_error("Timed arm goal did not finish");
     adapter.HandleInteractionRequest({sequence++, Op::START, "ground_goal"}, 9.0);
-    adapter.PrepareInputs(r, 29.0, executor);
+    adapter.PrepareInputs(r, 28.8, executor);
     if (adapter.GetInteractionStatus().phase != Phase::HOLDING)
         throw std::runtime_error("Ground goal timed out");
+    adapter.HandleInteractionRequest({sequence++, Op::START, "missing_goal"}, 28.9);
+    if (adapter.GetInteractionStatus().request_accepted || !adapter.SimulationActionLimits())
+        throw std::runtime_error("Rejected request changed the active ground goal");
     adapter.HandleInteractionRequest({sequence++, Op::CANCEL, ""}, 29.0);
+    r.rpy[1] = 1.0;
+    adapter.PrepareInputs(r, 29.1, executor);
     if (adapter.GetInteractionStatus().action != "ground_goal" ||
-        adapter.GetInteractionStatus().phase != Phase::FINISHED)
-        throw std::runtime_error("Ground goal could not be stopped");
+        adapter.GetInteractionStatus().phase != Phase::BLEND_OUT || !adapter.SimulationActionLimits())
+        throw std::runtime_error("Ground recovery lost its simulation limits");
+    adapter.HandleInteractionRequest({sequence++, Op::START, "dance1_subject3_4024"}, 29.2);
+    if (adapter.GetInteractionStatus().request_accepted)
+        throw std::runtime_error("Shared action started during recovery");
+    r.rpy[1] = 0;
+    adapter.PrepareInputs(r, 29.3, executor);
+    adapter.PrepareInputs(r, 29.9, executor);
+    if (adapter.SimulationActionLimits() || adapter.GetInteractionStatus().phase != Phase::FINISHED)
+        throw std::runtime_error("Standby retained simulation limits");
     adapter.HandleInteractionRequest({sequence++, Op::START, "dance1_subject3_4024"}, 30.0);
     adapter.HandleInteractionRequest({sequence++, Op::CANCEL, ""}, 31.0);
     adapter.PrepareInputs(r, 34.0, executor);
     const auto status = adapter.GetInteractionStatus();
     if (!status.request_accepted || status.phase != Phase::FINISHED || status.action != "dance1_subject3_4024")
         throw std::runtime_error("Missing cancellation acknowledgement for active goal");
+    r.rpy[1] = 1.0;
+    adapter.HandleInteractionRequest({sequence++, Op::START, "ground_goal"}, 35.0);
+    adapter.PrepareInputs(r, 35.0, executor);
+    adapter.HandleInteractionRequest({sequence++, Op::CANCEL, ""}, 36.0);
+    adapter.HandleInteractionRequest({sequence++, Op::CANCEL, ""}, 41.0);
+    adapter.PrepareInputs(r, 43.1, executor);
+    if (adapter.SimulationActionLimits()) throw std::runtime_error("Recovery deadline was extended");
+    r.rpy[1] = 0;
+    adapter.HandleInteractionRequest({sequence++, Op::START, "reward_spin-arms-5-l-l_0"}, 44.0);
+    adapter.PrepareInputs(r, 44.1, executor);
+    if (!adapter.SimulationActionLimits()) throw std::runtime_error("Missing timed simulation limits");
+    adapter.PrepareInputs(r, 47.0, executor);
+    if (adapter.SimulationActionLimits() || adapter.GetInteractionStatus().phase != Phase::FINISHED)
+        throw std::runtime_error("Timed goal retained simulation limits");
+    for (auto env : {Env::UNKNOWN, Env::REAL}) {
+        r.environment = env;
+        adapter.Reset(r);
+        adapter.HandleInteractionRequest({sequence++, Op::START, "ground_goal"}, 0.0);
+        adapter.PrepareInputs(r, 0.0, executor);
+        if (adapter.SimulationActionLimits()) throw std::runtime_error("Non-simulation attitude override");
+    }
 }
 }  // namespace
 
@@ -108,9 +155,28 @@ int main(int argc, char **argv) {
             Eigen::VectorXf observation;
             std::vector<double> action, target;
             for (int frame = 0; frame < 10; ++frame) {
+                const bool bfm = adapter_config.type == "bfm_zero";
+                if (bfm) {
+                    // Isolated roll impulse and separate pitch control in G1 joint order.
+                    robot.joint_vel[13] = frame == 2 ? 4 : 0;
+                    robot.joint_vel[14] = frame == 2 ? -2 : 0;
+                }
                 if (adapter) adapter->PrepareInputs(robot, frame * config.rl_dt, policy);
+                auto velocity = robot.joint_vel;
+                if (adapter) adapter->FilterObservationVelocity(frame * config.rl_dt, config.rl_dt, velocity);
                 policy.AssembleObs(robot.gyro, robot.rpy, 0, 0, 0, robot.joint_pos,
-                    robot.joint_vel, robot.base_quat, {}, config.rl_dt, observation);
+                    velocity, robot.base_quat, {}, config.rl_dt, observation);
+                if (bfm) {
+                    // The 721-element actor input contains current dq and four newest-first dq frames.
+                    const auto roll = [](int t) { return t == 3 ? 2 : (t == 2 || t == 4 ? 1 : 0); };
+                    if (observation.size() != 721 || observation[29 + 13] != roll(frame) ||
+                        observation[29 + 14] != robot.joint_vel[14])
+                        throw std::runtime_error("BFM current joint velocity mismatch");
+                    for (int age = 0; age < 4; ++age) {
+                        if (observation[337 + 29 * age + 13] != roll(frame - age))
+                            throw std::runtime_error("BFM velocity history mismatch");
+                    }
+                }
                 policy.Infer(observation, action);
                 if (adapter) adapter->OnAction(action);
                 policy.MapActionToTargetPos(action, target);
@@ -119,7 +185,7 @@ int main(int argc, char **argv) {
                     throw std::runtime_error(name + ": invalid observation/target");
             }
             if (adapter && adapter_config.type == "bfm_zero") {
-                CheckBfmCatalog(yaml);
+                CheckBfmCatalog(yaml, adapter_config);
                 CheckBfmActions(*adapter, adapter_config, robot, policy);
             }
             if (adapter && adapter_config.type == "protomotions") {
