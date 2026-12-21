@@ -405,7 +405,7 @@ motion_planners:
     # Model load plus warm-up measured on K3 (4 s + 16 s); the progress shown to the
     # operator starts from this value and uses the measured time after the first load.
     prepare_time: 20
-    model_path: policy/sonic/planner_explicit/planner.onnx
+    model_path: policy/sonic/planner/planner.onnx
     exposed_outputs: [decoder_needs_compensation]
     mode: -1
     output_fps: 50
@@ -483,43 +483,43 @@ sonic_actions:
   actions:
     standing:
       display_name: 平稳站立
-      file: policy/sonic/standing
+      file: policy/sonic/references/standing
       motion_fps: 50
       loop: false
     slow_walk:
       display_name: 慢走
-      file: policy/sonic/slow_walk
+      file: policy/sonic/references/slow_walk
       motion_fps: 50
       loop: false
     walk:
       display_name: 行走转身
-      file: policy/sonic/walking_quip_360_R_002__A428
+      file: policy/sonic/references/walk
       motion_fps: 50
       loop: false
     macarena:
       display_name: 玛卡莲娜舞
-      file: policy/sonic/macarena_001__A545
+      file: policy/sonic/references/macarena
       motion_fps: 50
       loop: false
-    handshake: {display_name: 握手, file: policy/sonic/handshake, motion_fps: 50, loop: false}
-    wave_high: {display_name: 高举挥手, file: policy/sonic/wave_high, motion_fps: 50, loop: false}
-    wave_chest: {display_name: 胸前挥手, file: policy/sonic/wave_chest, motion_fps: 50, loop: false}
-    blow_kiss: {display_name: 飞吻, file: policy/sonic/blow_kiss, motion_fps: 50, loop: false}
-    clap_short: {display_name: 鼓掌（短）, file: policy/sonic/clap_short, motion_fps: 50, loop: false}
-    greeting_sequence: {display_name: 挥手鼓掌飞吻, file: policy/sonic/greeting_sequence, motion_fps: 50, loop: false}
-    rhythm_1: {display_name: 律动 1, file: policy/sonic/rhythm_1, motion_fps: 50, loop: false}
-    rhythm_2: {display_name: 律动 2, file: policy/sonic/rhythm_2, motion_fps: 50, loop: false}
-    rhythm_3: {display_name: 律动 3, file: policy/sonic/rhythm_3, motion_fps: 50, loop: false}
-    rhythm_4: {display_name: 律动 4, file: policy/sonic/rhythm_4, motion_fps: 50, loop: false}
-    twist: {display_name: 扭扭舞, file: policy/sonic/twist, motion_fps: 50, loop: false}
-    warm_up: {display_name: 热身, file: policy/sonic/warm_up, motion_fps: 50, loop: false, enabled_in: [sim]}
-    street: {display_name: 街舞, file: policy/sonic/street, motion_fps: 50, loop: false}
-    charleston_2: {display_name: 查尔斯顿 2, file: policy/sonic/charleston_2, motion_fps: 50, loop: false}
-    tai_chi: {display_name: 太极, file: policy/sonic/tai_chi, motion_fps: 50, loop: false, enabled_in: [sim]}
-    gangnam_style: {display_name: 江南 Style, file: policy/sonic/gangnam_style, motion_fps: 50, loop: false, enabled_in: [sim]}
-    sakura_sway: {display_name: 樱花胜利摇摆, file: policy/sonic/sakura_sway, motion_fps: 50, loop: false}
-    disco_finger_hips: {display_name: 迪斯科摇摆, file: policy/sonic/disco_finger_hips, motion_fps: 50, loop: false}
-    retro_twist_step: {display_name: 复古扭步, file: policy/sonic/retro_twist_step, motion_fps: 50, loop: false}
+    handshake: {display_name: 握手, file: policy/sonic/references/handshake, motion_fps: 50, loop: false}
+    wave_high: {display_name: 高举挥手, file: policy/sonic/references/wave_high, motion_fps: 50, loop: false}
+    wave_chest: {display_name: 胸前挥手, file: policy/sonic/references/wave_chest, motion_fps: 50, loop: false}
+    blow_kiss: {display_name: 飞吻, file: policy/sonic/references/blow_kiss, motion_fps: 50, loop: false}
+    clap_short: {display_name: 鼓掌（短）, file: policy/sonic/references/clap_short, motion_fps: 50, loop: false}
+    greeting_sequence: {display_name: 挥手鼓掌飞吻, file: policy/sonic/references/greeting_sequence, motion_fps: 50, loop: false}
+    rhythm_1: {display_name: 律动 1, file: policy/sonic/references/rhythm_1, motion_fps: 50, loop: false}
+    rhythm_2: {display_name: 律动 2, file: policy/sonic/references/rhythm_2, motion_fps: 50, loop: false}
+    rhythm_3: {display_name: 律动 3, file: policy/sonic/references/rhythm_3, motion_fps: 50, loop: false}
+    rhythm_4: {display_name: 律动 4, file: policy/sonic/references/rhythm_4, motion_fps: 50, loop: false}
+    twist: {display_name: 扭扭舞, file: policy/sonic/references/twist, motion_fps: 50, loop: false}
+    warm_up: {display_name: 热身, file: policy/sonic/references/warm_up, motion_fps: 50, loop: false, enabled_in: [sim]}
+    street: {display_name: 街舞, file: policy/sonic/references/street, motion_fps: 50, loop: false}
+    charleston_2: {display_name: 查尔斯顿 2, file: policy/sonic/references/charleston_2, motion_fps: 50, loop: false}
+    tai_chi: {display_name: 太极, file: policy/sonic/references/tai_chi, motion_fps: 50, loop: false, enabled_in: [sim]}
+    gangnam_style: {display_name: 江南 Style, file: policy/sonic/references/gangnam_style, motion_fps: 50, loop: false, enabled_in: [sim]}
+    sakura_sway: {display_name: 樱花胜利摇摆, file: policy/sonic/references/sakura_sway, motion_fps: 50, loop: false}
+    disco_finger_hips: {display_name: 迪斯科摇摆, file: policy/sonic/references/disco_finger_hips, motion_fps: 50, loop: false}
+    retro_twist_step: {display_name: 复古扭步, file: policy/sonic/references/retro_twist_step, motion_fps: 50, loop: false}
 
 # SuperMimic 动作目录：supermimic_mode 进入后保持 sm_standby，动作首尾回到同一待命姿态。
 supermimic_actions:
@@ -1410,7 +1410,7 @@ rl_policy:
             runtime: *g1_cpu_runtime
           catalog: sonic_actions
           planners: [sonic_planner, bfm_stick]
-          reference_file: "policy/sonic/standing"
+          reference_file: "policy/sonic/references/standing"
           motion_fps: 50
           future_frames: 10
           future_step: 5

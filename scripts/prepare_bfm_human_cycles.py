@@ -3,6 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Build joystick gait cycles from G1 human motion references."""
 import argparse
+import hashlib
 from pathlib import Path
 
 import mujoco
@@ -56,10 +57,17 @@ def main():
     names = cfg["robot_base"]["joint_names"]
     model = mujoco.MjModel.from_xml_path(str(robot / "resources/xml/g1_29dof_rev_1_0.xml"))
     walk = cfg["sonic_actions"]["actions"]["walk"]
-    if walk["motion_fps"] != 50 or Path(walk["file"]).name != "walking_quip_360_R_002__A428":
+    # The frame windows below depend on A428. Verify the source data even when
+    # a different clip is installed under the same action ID.
+    directory = robot / walk["file"]
+    digest = hashlib.sha256()
+    for name in ("joint_pos.csv", "body_quat.csv", "body_pos.csv"):
+        digest.update((directory / name).read_bytes())
+    a428 = "53daed62f4c60a13e43bdcbdbb02cda561c6ede4baf68f54d646ce93fbf8e581"
+    if walk["motion_fps"] != 50 or digest.hexdigest() != a428:
         raise ValueError("The selected stride belongs to the 50 Hz GEAR-SONIC A428 walking reference")
     order = cfg["rl_policy"]["onnx_infer"]["policies"]["sonic"]["action_joint_index"]
-    sonic = load_sonic_walk(robot / walk["file"], order)
+    sonic = load_sonic_walk(directory, order)
     result = {
         "forward_slow": extract("forward_slow", model, names, sonic, 332, 390, .72),
         "forward_medium": extract("forward_medium", model, names, sonic, 278, 332),

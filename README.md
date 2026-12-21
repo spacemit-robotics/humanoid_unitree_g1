@@ -70,7 +70,9 @@ sudo apt install -y libeigen3-dev libyaml-cpp-dev spacemit-tcm pkg-config python
 
 仿真和实机的[通用步态摇杆](docs/gamepad.md#通用步态摇杆)共用 `policy/bfm_stick/gaits.npz` 和 `policy/bfm_stick/mocap_cycles.npz`。请将两份文件放在运行控制进程的设备上。
 
-SONIC 规划器在 K3 上使用支持显式算子的 SpaceMIT EP。请将配套的 `planner.onnx` 和 `planner.data` 放在 `policy/sonic/planner_explicit/`。
+从旧版升级时，请在运行控制进程的设备上用新版 `scripts/download_models_g1.sh` 补齐 SONIC 资源。
+SONIC 独立动作位于 `policy/sonic/references/<动作 ID>/`，其中 `walk` 来自 A428，`macarena` 来自 A545。
+SONIC 规划器在 K3 上使用支持显式算子的 SpaceMIT EP。请将配套的 `planner.onnx` 和 `planner.data` 放在 `policy/sonic/planner/`。
 `g1.yaml` 和 `g1_rgbd.yaml` 的 SONIC 共用 FP32 编码器 `model_encoder_routed.onnx`。
 默认配置 `g1.yaml` 使用 K3 FP16 解码器 `model_decoder_fp16.onnx`，需要 ORT 提供 `libonnxruntime_spacemit_cpu_ops.so`。
 在 PC 上运行 SONIC 时，将该策略的 `model_path` 指向同目录的 `model_decoder.onnx`。RGBD 联合仿真配置 `g1_rgbd.yaml` 已使用这个 FP32 解码器。

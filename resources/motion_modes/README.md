@@ -35,10 +35,10 @@ ProtoMotions 暂不提供模式入口和动作绑定，保留执行策略与资�
 | Dance 1 | `dance1` | `tracking` | `policy/tracking/`，配套参考 131.48 秒 |
 | Packed | `packed` | `tracking_packed` | `policy/tracking_packed/`，配套参考 131.48 秒 |
 | Jumps 1 | `jumps1` | `tracking_wbt_jumps1` | `policy/tracking_wbt_jumps1/`，配套参考 244.44 秒 |
-| 平稳站立 | `standing` | `sonic` | `policy/sonic/standing/`，两帧相同的中性姿态参考 |
-| 慢走 | `slow_walk` | `sonic` | `policy/sonic/slow_walk/`，5.46 秒，起步、向前四步、停稳 |
-| 行走转身 | `walk` | `sonic` | `policy/sonic/walking_quip_360_R_002__A428/`，9.10 秒 |
-| 玛卡莲娜舞 | `macarena` | `sonic` | `policy/sonic/macarena_001__A545/`，27.50 秒 |
+| 平稳站立 | `standing` | `sonic` | `policy/sonic/references/standing/`，两帧相同的中性姿态参考 |
+| 慢走 | `slow_walk` | `sonic` | `policy/sonic/references/slow_walk/`，5.46 秒，起步、向前四步、停稳 |
+| 行走转身 | `walk` | `sonic` | `policy/sonic/references/walk/`，9.10 秒 |
+| 玛卡莲娜舞 | `macarena` | `sonic` | `policy/sonic/references/macarena/`，27.50 秒 |
 | 待命 | `sm_standby` | `supermimic_mode` | `policy/supermimic/references/standby.npz`，两帧相同的待命姿态参考 |
 | 走路 | `sm_walk` | `supermimic_mode` | `policy/supermimic/references/walk.npz`，10.3 秒 |
 | 鼓掌 | `sm_clap` | `supermimic_mode` | `policy/supermimic/references/clap.npz`，17.0 秒 |

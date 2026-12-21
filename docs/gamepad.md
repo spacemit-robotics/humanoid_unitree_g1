@@ -134,4 +134,4 @@ walk_sideway_045_loop_001__A021
 /usr/bin/python3 scripts/prepare_bfm_human_cycles.py policy/bfm_stick/sources policy/bfm_stick/mocap_cycles.npz
 ```
 
-输入包括上面的 45 条库、SDK 的 A428 动作目录，以及 BONES G1 查看器的四个 120 Hz CSV。文件名和裁剪帧在生成脚本中，帧号按转换后的 50 Hz 计算。上版对照保留在 `policy/bfm_stick/cycles.npz`：前进／后退来自 BONES，横移和原地转来自本机 `walk_mjlab` 仿真。规划器分支和过渡时序见 Common 的 `src/behavior_manager/motion_planner/README.md`。
+输入包括上面的 45 条库、SDK 的 A428 动作目录 `policy/sonic/references/walk/`（包括 `body_pos.csv`），以及 BONES G1 查看器的四个 120 Hz CSV。文件名和裁剪帧在生成脚本中，帧号按转换后的 50 Hz 计算。上版对照保留在 `policy/bfm_stick/cycles.npz`：前进／后退来自 BONES，横移和原地转来自本机 `walk_mjlab` 仿真。规划器分支和过渡时序见 Common 的 `src/behavior_manager/motion_planner/README.md`。
