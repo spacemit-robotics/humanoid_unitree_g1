@@ -5,9 +5,10 @@
 set -euo pipefail
 
 usage() {
-    echo "Usage: run_g1.sh --sim [--stairs|--office|--parkour] [--no-tui] [--terminal-only] [--listen ADDRESS] [--public-url URL]"
+    echo "Usage: run_g1.sh --sim [--stairs|--office|--parkour|--seat] [--no-tui] [--terminal-only] [--listen ADDRESS] [--public-url URL]"
     echo "       run_g1.sh --real [--tui] [--listen ADDRESS] [--public-url URL]"
     echo "仿真默认启动 TUI；实机默认启动三个核心进程，网页和 App 共用 HMI。"
+    echo "--seat 从固定启动凳开始，限 MuJoCo 仿真。"
     echo "--stairs 使用 16 cm 直梯；--office 使用办公室三跑楼梯。--parkour 使用跑酷综合场。场景不改变运控模型。"
 }
 
@@ -22,15 +23,16 @@ esac
 shift
 HMI_ARGS=("$MODE")
 DRIVER_ARGS=("$MODE")
+SEAT=no
 while (($#)); do
     case "$1" in
         --tui) TUI=yes ;;
         --no-tui) TUI=no ;;
         --terminal-only) HMI_ARGS+=("$1") ;;
-        --stairs|--office|--parkour)
+        --stairs|--office|--parkour|--seat)
             [[ "$MODE" == --sim ]] || { echo "场景选项仅用于仿真。" >&2; exit 1; }
-            [[ ${#DRIVER_ARGS[@]} == 1 ]] || { echo "只能选择一个仿真场景。" >&2; exit 1; }
-            DRIVER_ARGS+=("$1") ;;
+            [[ ${#DRIVER_ARGS[@]} == 1 && "$SEAT" == no ]] || { echo "只能选择一个仿真场景。" >&2; exit 1; }
+            if [[ "$1" == --seat ]]; then SEAT=yes; else DRIVER_ARGS+=("$1"); fi ;;
         --listen|--public-url)
             if [[ $# -lt 2 ]]; then
                 echo "$1 缺少参数。" >&2
@@ -57,6 +59,7 @@ fi
 export SDK_ROOT
 BIN="$SDK_ROOT/output/staging/bin"
 CONFIG=$(readlink -f "${G1_CONFIG:-$SDK_ROOT/application/native/humanoid_unitree_g1/config/g1.yaml}")
+ORIGINAL_CONFIG="$CONFIG"
 for NAME in driver control hmi; do
     if [[ ! -x "$BIN/run_${NAME}_g1.sh" || ! -x "$BIN/${NAME}_runtime" ]]; then
         echo "缺少 $NAME 程序，请先编译 humanoid_common 和 humanoid_unitree_g1。" >&2
@@ -109,20 +112,33 @@ print(pathlib.Path(connection).absolute())
 # The K3 operators are unavailable in x86 simulation. Keep the hardware YAML intact.
 policies = settings.get("rl_policy", {}).get("onnx_infer", {}).get("policies", {})
 bfm = policies.get("bfm_zero", {})
-if (sys.argv[3] == "--sim" and platform.machine() == "x86_64" and
-        bfm.get("model_path") == "policy/bfm_zero/k3/actor_int8.onnx"):
+pc_bfm = (sys.argv[3] == "--sim" and platform.machine() == "x86_64" and
+        bfm.get("model_path") == "policy/bfm_zero/k3/actor_int8.onnx")
+if pc_bfm:
     bfm["model_path"] = "policy/bfm_zero/FBcprAuxModel.onnx"
     bfm["runtime"] = {"provider": "cpu", "threads": 2, "affinity": "4", "ort_spinning": False}
+seat = sys.argv[4] == "yes"
+if seat:
+    profile = (config.parent / settings["robot_base"]["robot_dir"] / "config" / "seat_sim.yaml").resolve()
+    params = yaml.safe_load(profile.read_text(encoding="utf-8"))
+    settings["driver"]["backend"] = "mujoco"
+    settings["simulation"]["mujoco"].update(
+        seat_profile=str(profile), scene_xml="scene_seat.xml", scene_files=["scene_seat.xml"],
+        init_height=params["height"], initial_joints=params["initial"])
+    settings["rl_policy"]["onnx_infer"]["default_policy"] = "stand"
+    # The seated rise ends in double support. A long handoff causes a forward step.
+    policies["stand"]["entry_target_transition_duration"] = 0.1
+if pc_bfm or seat:
     base = config.parent
     for section, key in (("robot_base", "robot_dir"), ("whole_body", "config_file"), ("logging", "directory")):
         if key in settings.get(section, {}):
             settings[section][key] = str((base / settings[section][key]).resolve())
     log = settings.get("logging", {})
     log["artifacts"] = [str((base / path).resolve()) for path in log.get("artifacts", [])]
-    config = pathlib.Path(sys.argv[2]).with_name("g1-sim.yaml")
+    config = pathlib.Path(sys.argv[2]).with_name("g1-seat-sim.yaml" if seat else "g1-sim.yaml")
     config.write_text(yaml.safe_dump(settings, sort_keys=False, allow_unicode=True))
 print(config)
-' "$CONFIG" "$CONNECTION" "$MODE")
+' "$CONFIG" "$CONNECTION" "$MODE" "$SEAT")
 mapfile -t SETTINGS <<<"$SETTINGS"
 LOG_ROOT="${SETTINGS[0]}"
 CONNECTION="${SETTINGS[1]}"
@@ -213,6 +229,7 @@ check_children() {
             echo "重新启动仿真：$SCENE"
             stop_children
             export G1_SIM_RESTART_SCENE="$SCENE"
+            export G1_CONFIG="$ORIGINAL_CONFIG"
             exec "$0" "${LAUNCH_ARGS[@]}" 7>&- 9>&-
         fi
     fi
