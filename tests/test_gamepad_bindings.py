@@ -109,6 +109,14 @@ class GamepadBindingsTest(unittest.TestCase):
             "model_path": "policy/sonic/model_decoder.onnx",
             "policy_adapter": {**normal["policy_adapter"], "planners": ["sonic_planner"]},
         })
+        for cfg in (self.config, config):
+            actions = cfg["sonic_actions"]["actions"]
+            for name in cfg["sonic_actions"]["action_names"]:
+                self.assertEqual(actions[name]["file"], f"policy/sonic/references/{name}")
+            adapter = cfg["rl_policy"]["onnx_infer"]["policies"]["sonic"]["policy_adapter"]
+            self.assertEqual(adapter["reference_file"], actions["standing"]["file"])
+            self.assertEqual(cfg["motion_planners"]["sonic_planner"]["model_path"],
+                             "policy/sonic/planner/planner.onnx")
         planners = [cfg["motion_planners"] for cfg in (self.config, config)]
         for group, speeds in zip(planners, [(0.6, 0.8), (0.3, 0.5)]):
             teleop = group["sonic_planner"]["command"].pop("teleop")

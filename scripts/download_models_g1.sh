@@ -26,6 +26,13 @@ discover_files() {
     return 1
   fi
 
+  # A cached SONIC index can still list only the old top-level motion folders.
+  # Request the two current directories directly, and fail if either is unavailable.
+  if [[ "$relative_dir" == sonic/ ]]; then
+    discover_files "sonic/references/" || return 1
+    discover_files "sonic/planner/" || return 1
+  fi
+
   while IFS= read -r href; do
     # Mirrors use either relative or root-relative links. Only follow direct children.
     href=${href#"${BASE_PATH}${relative_dir}"}
@@ -34,6 +41,11 @@ discover_files() {
     case "$child" in
       ""|"."|".."|*/*|*\?*|*\#*) continue ;;
     esac
+    if [[ "$relative_dir" == sonic/ ]]; then
+      case "$href" in
+        */|model_encoder.onnx|planner_sonic.onnx) continue ;;
+      esac
+    fi
     if [[ "$href" == */ ]]; then
       discover_files "${relative_dir}${href}" || return 1
     else

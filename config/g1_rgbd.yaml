@@ -294,7 +294,7 @@ motion_planners:
     # Model load plus warm-up measured on K3 (4 s + 16 s); the progress shown to the
     # operator starts from this value and uses the measured time after the first load.
     prepare_time: 20
-    model_path: policy/sonic/planner_explicit/planner.onnx
+    model_path: policy/sonic/planner/planner.onnx
     exposed_outputs: [decoder_needs_compensation]
     mode: -1
     output_fps: 50
@@ -318,7 +318,7 @@ sonic_actions:
   actions:
     standing:
       display_name: 平稳站立
-      file: policy/sonic/standing
+      file: policy/sonic/references/standing
       motion_fps: 50
       loop: false
 
@@ -1086,7 +1086,7 @@ rl_policy:
             runtime: *g1_cpu_runtime
           catalog: sonic_actions
           planners: [sonic_planner]
-          reference_file: "policy/sonic/standing"
+          reference_file: "policy/sonic/references/standing"
           motion_fps: 50
           future_frames: 10
           future_step: 5
