@@ -82,3 +82,17 @@ add_test(NAME g1_rl_entry COMMAND test_g1_rl_entry
     "${CMAKE_CURRENT_SOURCE_DIR}/../config/g1.yaml"
     "${CMAKE_CURRENT_SOURCE_DIR}/data/entry_observations.csv"
     "${CMAKE_CURRENT_SOURCE_DIR}/data/entry_targets.csv")
+
+option(G1_TEST_SEAT "Run the long unpowered MuJoCo seat regression" OFF)
+if(G1_TEST_SEAT)
+    list(APPEND CMAKE_MODULE_PATH "${SDK_ROOT}/components/simulation/mujoco/cmake")
+    find_package(MuJoCo REQUIRED)
+    add_executable(test_g1_seat test_seat.cpp)
+    target_compile_features(test_g1_seat PRIVATE cxx_std_17)
+    target_compile_options(test_g1_seat PRIVATE -Wall -Wextra -Werror)
+    target_include_directories(test_g1_seat PRIVATE ${MUJOCO_INCLUDE_DIR} "${STAGING}/include")
+    target_link_libraries(test_g1_seat PRIVATE ${MUJOCO_LIB} ${BEHAVIOR_LIBRARY} ${ROBOT_BASE_LIBRARY} yaml-cpp)
+    add_test(NAME g1_seat_startup COMMAND test_g1_seat "${CMAKE_CURRENT_SOURCE_DIR}/.."
+        --startup)
+    add_test(NAME g1_seat COMMAND test_g1_seat "${CMAKE_CURRENT_SOURCE_DIR}/..")
+endif()

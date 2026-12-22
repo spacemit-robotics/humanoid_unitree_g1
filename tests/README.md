@@ -18,6 +18,19 @@ ctest --test-dir output/build/g1_tests --output-on-failure
 | waist_damping | 阻尼命令、串口增益量化与异常速度回归 |
 | rl_entry | 观测到目标、关节范围、腕部力矩与耦合指令回归 |
 
+航空箱坐姿测试单独启用。在已构建 MuJoCo 的 x86 SDK 根目录执行：
+
+```bash
+source build/envsetup.sh
+cmake -S application/native/humanoid_unitree_g1/tests -B output/build/g1_tests -DG1_TEST_SEAT=ON
+cmake --build output/build/g1_tests --target test_g1_seat
+ctest --test-dir output/build/g1_tests -R '^g1_seat$' --output-on-failure
+```
+
+同一目标还提供 `ctest --test-dir output/build/g1_tests -R '^g1_seat_startup$' --output-on-failure`。该测试直接加载机型的 `config/g1.yaml`，用合成的实机反馈验证默认悬挂、掉电切换、阻尼锁定、起身和显式返座的目标连续性、中断及恢复悬挂流程。退出 RL 后还会验证策略重新加载期间拒绝复位、就绪后允许重新请求。测试使用本地 stand 模型，不打开设备。
+
+`g1_seat` 加载真实场景和初始关节配置，检查箱高 370 mm，禁用执行器并保留模拟人工扶正的躯干约束，仿真 300 秒。此项只验证等待接管时的姿态，不能证明卸力后能独自坐稳。前 5 秒用于自然沉降，之后每 100 步测量骨盆相对座面的漂移、倾角和速度。世界坐标仅用于此离线检查，运行时按钮与控制器不依赖这些坐标。网页切换阻尼、复位及起坐需另用三进程仿真验证。
+
 耦合测试需要 `resources/kinematics/` 下配套 CSV；策略测试需要 `policy/` 下模型。
 腰部测试同时加载 `g1_waist_triangles.csv`，独立计算三角平面及命令字段。
 `tests/data/` 是确定性数值回归夹具，不是运行配置或机器标定参数。

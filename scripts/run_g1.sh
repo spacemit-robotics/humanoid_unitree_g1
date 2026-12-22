@@ -5,9 +5,10 @@
 set -euo pipefail
 
 usage() {
-    echo "Usage: run_g1.sh --sim [--stairs|--office|--parkour] [--no-tui] [--terminal-only] [--listen ADDRESS] [--public-url URL]"
+    echo "Usage: run_g1.sh --sim [--stairs|--office|--parkour|--seat] [--no-tui] [--terminal-only] [--listen ADDRESS] [--public-url URL]"
     echo "       run_g1.sh --real [--tui] [--listen ADDRESS] [--public-url URL]"
     echo "仿真默认启动 TUI；实机默认启动三个核心进程，网页和 App 共用 HMI。"
+    echo "--seat 从 37 cm 航空箱平面开始，限 MuJoCo 仿真。"
     echo "--stairs 使用 16 cm 直梯；--office 使用办公室三跑楼梯。--parkour 使用跑酷综合场。场景不改变运控模型。"
 }
 
@@ -22,15 +23,16 @@ esac
 shift
 HMI_ARGS=("$MODE")
 DRIVER_ARGS=("$MODE")
+SEAT=no
 while (($#)); do
     case "$1" in
         --tui) TUI=yes ;;
         --no-tui) TUI=no ;;
         --terminal-only) HMI_ARGS+=("$1") ;;
-        --stairs|--office|--parkour)
+        --stairs|--office|--parkour|--seat)
             [[ "$MODE" == --sim ]] || { echo "场景选项仅用于仿真。" >&2; exit 1; }
-            [[ ${#DRIVER_ARGS[@]} == 1 ]] || { echo "只能选择一个仿真场景。" >&2; exit 1; }
-            DRIVER_ARGS+=("$1") ;;
+            [[ ${#DRIVER_ARGS[@]} == 1 && "$SEAT" == no ]] || { echo "只能选择一个仿真场景。" >&2; exit 1; }
+            if [[ "$1" == --seat ]]; then SEAT=yes; else DRIVER_ARGS+=("$1"); fi ;;
         --listen|--public-url)
             if [[ $# -lt 2 ]]; then
                 echo "$1 缺少参数。" >&2
@@ -41,6 +43,10 @@ while (($#)); do
     esac
     shift
 done
+
+if [[ "$MODE" == --sim && -n "${G1_SIM_STARTUP:-}" ]]; then
+    if [[ "$G1_SIM_STARTUP" == seated ]]; then SEAT=yes; else SEAT=no; fi
+fi
 
 STARTUP_TIMEOUT="${G1_STARTUP_TIMEOUT_S:-60}"
 if [[ ! "$STARTUP_TIMEOUT" =~ ^[1-9][0-9]{0,2}$ ]]; then
@@ -57,6 +63,7 @@ fi
 export SDK_ROOT
 BIN="$SDK_ROOT/output/staging/bin"
 CONFIG=$(readlink -f "${G1_CONFIG:-$SDK_ROOT/application/native/humanoid_unitree_g1/config/g1.yaml}")
+ORIGINAL_CONFIG="$CONFIG"
 for NAME in driver control hmi; do
     if [[ ! -x "$BIN/run_${NAME}_g1.sh" || ! -x "$BIN/${NAME}_runtime" ]]; then
         echo "缺少 $NAME 程序，请先编译 humanoid_common 和 humanoid_unitree_g1。" >&2
@@ -109,20 +116,33 @@ print(pathlib.Path(connection).absolute())
 # The K3 operators are unavailable in x86 simulation. Keep the hardware YAML intact.
 policies = settings.get("rl_policy", {}).get("onnx_infer", {}).get("policies", {})
 bfm = policies.get("bfm_zero", {})
-if (sys.argv[3] == "--sim" and platform.machine() == "x86_64" and
-        bfm.get("model_path") == "policy/bfm_zero/k3/actor_int8.onnx"):
+pc_bfm = (sys.argv[3] == "--sim" and platform.machine() == "x86_64" and
+        bfm.get("model_path") == "policy/bfm_zero/k3/actor_int8.onnx")
+if pc_bfm:
     bfm["model_path"] = "policy/bfm_zero/FBcprAuxModel.onnx"
     bfm["runtime"] = {"provider": "cpu", "threads": 2, "affinity": "4", "ort_spinning": False}
+seat = sys.argv[4] == "yes"
+if seat:
+    startup = settings["behavior_manager"]["seat"]
+    if "sim" not in startup["enabled_in"]:
+        sys.exit("seated startup is not enabled in simulation")
+    profile = (config.parent / settings["robot_base"]["robot_dir"] / startup["profile"]).resolve()
+    params = yaml.safe_load(profile.read_text(encoding="utf-8"))
+    settings["driver"]["backend"] = "mujoco"
+    settings["simulation"]["mujoco"].update(
+        start_seated=True, scene_xml="scene_seat.xml", scene_files=["scene_seat.xml"],
+        init_height=params["height"], initial_joints=params["initial"])
+if pc_bfm or seat:
     base = config.parent
     for section, key in (("robot_base", "robot_dir"), ("whole_body", "config_file"), ("logging", "directory")):
         if key in settings.get(section, {}):
             settings[section][key] = str((base / settings[section][key]).resolve())
     log = settings.get("logging", {})
     log["artifacts"] = [str((base / path).resolve()) for path in log.get("artifacts", [])]
-    config = pathlib.Path(sys.argv[2]).with_name("g1-sim.yaml")
+    config = pathlib.Path(sys.argv[2]).with_name("g1-seat-sim.yaml" if seat else "g1-sim.yaml")
     config.write_text(yaml.safe_dump(settings, sort_keys=False, allow_unicode=True))
 print(config)
-' "$CONFIG" "$CONNECTION" "$MODE")
+' "$CONFIG" "$CONNECTION" "$MODE" "$SEAT")
 mapfile -t SETTINGS <<<"$SETTINGS"
 LOG_ROOT="${SETTINGS[0]}"
 CONNECTION="${SETTINGS[1]}"
@@ -206,13 +226,23 @@ start() {
     NAMES+=("$NAME")
 }
 check_children() {
-    local INDEX SCENE
+    local INDEX SCENE STARTUP
+    if [[ "$MODE" == --sim && -s "$LOG_DIR/restart.startup" ]] &&
+        IFS= read -r STARTUP < "$LOG_DIR/restart.startup" &&
+        [[ "$STARTUP" == seated || "$STARTUP" == suspended ]]; then
+        echo "切换仿真启动方式：$STARTUP"
+        stop_children
+        unset G1_SIM_RESTART_SCENE
+        export G1_CONFIG="$ORIGINAL_CONFIG" G1_SIM_STARTUP="$STARTUP"
+        exec "$0" "${LAUNCH_ARGS[@]}" 7>&- 9>&-
+    fi
     if [[ "$MODE" == --sim && -s "$LOG_DIR/restart.scene" ]] &&
         IFS= read -r SCENE < "$LOG_DIR/restart.scene"; then
         if [[ "$SCENE" == *.xml && "$SCENE" != */* ]]; then
             echo "重新启动仿真：$SCENE"
             stop_children
             export G1_SIM_RESTART_SCENE="$SCENE"
+            export G1_CONFIG="$ORIGINAL_CONFIG"
             exec "$0" "${LAUNCH_ARGS[@]}" 7>&- 9>&-
         fi
     fi
@@ -247,7 +277,11 @@ while :; do
     fi
     # Reopen the writer: control's O_NONBLOCK must not affect the parent's reader.
     start control env HUMANOID_STARTUP_READY_FD=8 "$BIN/run_control_g1.sh" 8>"$LOG_DIR/control.ready"
-    start hmi "$BIN/run_hmi_g1.sh" "${HMI_ARGS[@]}" 8>&-
+    if [[ "$MODE" == --sim && ${#DRIVER_ARGS[@]} == 1 ]]; then
+        start hmi env HUMANOID_SIM_STARTUP_FILE="$LOG_DIR/restart.startup" "$BIN/run_hmi_g1.sh" "${HMI_ARGS[@]}" 8>&-
+    else
+        start hmi "$BIN/run_hmi_g1.sh" "${HMI_ARGS[@]}" 8>&-
+    fi
     while :; do
         if ! check_children; then
             # 75 is only returned before whole_body enters its command loop.
