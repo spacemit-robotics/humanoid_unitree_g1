@@ -24,7 +24,7 @@
 | SONIC、SuperMimic 或 BFM-Zero 的通用步态摇杆进入运行 | 规划行走 |
 | 进入或切换到 SuperMimic 运控 | Super Mimic 运控 |
 | 进入或切换到 Hiking 运控 | 感知运控 |
-| 进入或切换到 BFM-Zero 运控 | BFM Zero |
+| 进入或切换到 BFM-Zero 运控 | BFM Zero 运控 |
 | Sonic / SuperMimic 开始握手 | 你好啊 |
 | 高举挥手 / 胸前挥手 | 大家好啊 / 很高兴见到你 |
 | 飞吻 / 鼓掌 | 送你一个飞吻 / 太棒了 |
