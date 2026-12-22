@@ -97,17 +97,45 @@ void TestStartup(const std::string &root, bool suspended, int interrupt = 0) {
     }
     step(robot_base::kCommandSeatedStartup, State::POWER_OFF);
     if (!manager.SeatedStartup()) throw std::runtime_error("seat selection failed");
+    // Refuse an already tilted start before enabling motors. A cached key
+    // must not apply by itself when an operator brings the pelvis back.
+    for (double angle : {-0.95, -0.658, 0.65}) {
+        sensor.rpy[1] = angle;
+        step(0, State::POWER_OFF);
+        if (manager.SeatReady()) throw std::runtime_error("tilted startup advertised as ready");
+        step(1, State::POWER_OFF);
+        sensor.rpy[1] = 0;
+        step(1, State::POWER_OFF);
+    }
+    step(0, State::POWER_OFF);
+    if (!manager.SeatReady()) throw std::runtime_error("seated damping did not rearm");
     step(1, State::DAMP);
     step(robot_base::kCommandSuspendedStartup, State::DAMP);
     if (!manager.SeatedStartup()) throw std::runtime_error("startup changed while powered");
     step(4, State::DAMP);  // Straight legs cannot start a seated HOME.
+    step(0, State::DAMP);
     const auto seated = YAML::LoadFile(root + "/config/seat.yaml")["initial"].as<std::vector<double>>();
     sensor.joint_pos = seated;
     sensor.gyro[0] = 0.5;
     step(4, State::DAMP);
     sensor.gyro[0] = 0;
+    step(4, State::DAMP);  // Held request does not recover automatically.
+    waitReady(State::DAMP);
+    // The pelvis can rock back while the thighs remain supported. Permit
+    // the slow HOME blend here but require the nominal posture before rising.
+    sensor.rpy[1] = -0.45;
+    sensor.joint_pos[0] = -0.75;
+    sensor.joint_pos[6] = -0.76;
     step(4, State::HOME);
+    if (manager.GetOutput().kp[0] != 0 || manager.GetOutput().target_pos[0] != sensor.joint_pos[0])
+        throw std::runtime_error("recovery did not start from measured hip at zero stiffness");
     for (int i = 0; i < 2600; ++i) step(0, State::HOME);
+    if (manager.SeatReady()) throw std::runtime_error("relaxed pose incorrectly allowed rise");
+    step(2, State::HOME);
+    sensor.rpy[1] = 0;
+    sensor.joint_pos = seated;
+    for (int i = 0; i < 160; ++i) step(2, State::HOME);  // No delayed rise after settling.
+    step(0, State::HOME);
     // Match the pre-RL continuity check at the G1 control period with ideal tracking.
     auto follow = [&](int key, State state) {
         step(key, state);
@@ -144,6 +172,16 @@ void TestStartup(const std::string &root, bool suspended, int interrupt = 0) {
     if (manager.SeatedStartup()) throw std::runtime_error("suspended selection failed");
     step(1, State::DAMP);
     step(4, State::HOME);
+    step(-1, State::POWER_OFF);
+    step(robot_base::kCommandSeatedStartup, State::POWER_OFF);
+    step(1, State::DAMP);
+    sensor.rpy[1] = -0.71;
+    manager.SetSensorData(sensor);
+    manager.SetCommand({});
+    manager.Step(0.002f, 0.02f);
+    if (manager.CurrentState() != State::SAFETY || !manager.CurrentFault().latched ||
+        manager.CurrentFault().code != robot_base::FaultCode::LIMIT_EXCEEDED)
+        throw std::runtime_error("seated damping lost active attitude protection");
 }
 }  // namespace
 
