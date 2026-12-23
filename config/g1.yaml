@@ -378,8 +378,8 @@ simulation:
       - name: ego_view
         camera: head_camera
         endpoint: "tcp://*:5580"
-        width: 320
-        height: 240
+        width: &ego_width 320
+        height: &ego_height 240
         fps: 20
         geom_groups: [1, 2]     # 只画外观 geom，不画碰撞体
 
@@ -553,6 +553,8 @@ vla_runtime:
     backend: gr00t_n17
     assets: policy/gr00t_n17/model.gguf
     auxiliary: policy/gr00t_n17/mmproj.gguf
+    # Initialize the K3 backend before accepting commands. This prediction is never sent to control.
+    warmup: {width: *ego_width, height: *ego_height, instruction: "stand still"}
   # 模型的状态分组；序号取 robot_base.joint_names 和 auxiliary_joints.names。
   state:
     - {name: left_leg, source: joint_pos, indices: [0, 1, 2, 3, 4, 5]}

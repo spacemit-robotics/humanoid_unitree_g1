@@ -22,7 +22,7 @@
 解压到运行 `vla_runtime` 的机型目录下的 `policy/`，保留包内的 `gr00t_n17/` 目录。
 两个文件须来自同一包。旧版 `model/` 和 `auxiliary/` 目录不能直接使用。回放无需 GR00T 权重。
 
-K3 上按 `components/model_zoo/vla/README.md` 安装配套的 `mtmd-vla.h`、`libmtmd.so` 和引擎依赖，
+K3 上按 `components/model_zoo/vla/README.md` 安装配套的 `mtmd-vla.h`、`libsmt-vla.a`、`libmtmd.so` 和引擎依赖，
 依次在 `components/model_zoo/vla`、`application/native/humanoid_common` 和机型目录执行 `mm`。
 从旧版升级时一起更新运行库和机型配置。
 
@@ -131,6 +131,10 @@ run_vla_g1.sh --replay chunks.npz --replay-latency 400          # 终端 2
 ```bash
 run_vla_g1.sh
 ```
+
+K3 启动脚本默认设置 `GGML_SPACEMIT_BACKEND=1`，显式设置的环境变量优先。
+在线模式加载双 GGUF 后，按 `vla_runtime.model.warmup` 做一次离线预热。
+等日志出现 `vla runtime started` 再发令。预热结果会丢弃，不会传给 SONIC，也不计入动作段。
 
 `components/model_zoo/vla` 的 GR00T 后端只在 K3 上运行，x86_64 上 `vla_runtime` 只支持
 `--replay`。PC 运行仿真、K3 运行 control、HMI 和大脑进程时，按 README 的跨机方式配置 UDP，
