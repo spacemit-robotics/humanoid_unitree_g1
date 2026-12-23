@@ -15,7 +15,7 @@ ctest --test-dir output/build/g1_tests --output-on-failure
 | hardware_mapping | 29 轴映射、耦合表列序、镜像、正反速度与力矩转换、IMU 变换 |
 | coupling_commands | 独立三角平面公式与命令五字段比较 |
 | pre_rl | 失能反馈、DAMP/HOME/ZERO 过渡与策略准备、悬垂脚踝 HOME 目标范围 |
-| waist_damping | 阻尼命令、串口增益量化与异常速度回归 |
+| waist_damping | 按录制时的腰部横滚、俯仰 KD（均为 2.4）复现历史力矩，用当前配置验证电机阻尼命令、串口增益量化和异常速度保护 |
 | rl_entry | 观测到目标、关节范围、腕部力矩与耦合指令回归 |
 
 航空箱坐姿测试单独启用。在已构建 MuJoCo 的 x86 SDK 根目录执行：
