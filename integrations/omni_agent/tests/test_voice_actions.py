@@ -84,9 +84,10 @@ class SimulatedHmi(Operator):
         s = self.status
         if op in ("acquire", "release"):
             s.update(owner="voice#1" if op == "acquire" else "", owns_control=op == "acquire")
-        elif op in ("interaction", "cancel"):
+        elif op in ("interaction", "cancel", "policy"):
             s["request"] = dict(operation=op, sequence=s["request"]["sequence"] + 1, phase="accepted")
-            self.next_action = args.get("action") or s["interaction"]["action"]
+            if op != "policy":
+                self.next_action = args.get("action") or s["interaction"]["action"]
             return {"request": s["request"].copy()}
         elif op != "renew":
             raise AssertionError(op)

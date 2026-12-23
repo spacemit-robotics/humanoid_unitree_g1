@@ -78,8 +78,20 @@ class Operator:
                     max_joint_speed_rad_s=max(map(abs, f["joint_velocities"])),
                     gyro_rad_s=math.hypot(*f["angular_velocity"]))
 
+    def fallback(self, policy):
+        # Only allow a one-hop transition explicitly advertised by the installed HMI.
+        policies = {p["name"]: p for p in self.catalog["policies"]}
+        origin = policies.get(policy, {})
+        target = origin.get("voice_action_policy")
+        if (target == "sonic" and origin.get("switch_group")
+                and origin["switch_group"] == policies.get(target, {}).get("switch_group")):
+            return target
+        return None
+
     async def register(self):
-        await self.request("voice_register", policies=["sonic", "supermimic_mode"])
+        policies = [p["name"] for p in self.catalog["policies"]
+                    if p["name"] in ("sonic", "supermimic_mode") or self.fallback(p["name"])]
+        await self.request("voice_register", policies=policies)
         self.registered = True
         await self.refresh()
 
@@ -136,8 +148,8 @@ class Operator:
             return "运控状态过期"
         if s["fault"]["active"] or s["fault"]["latched"]:
             return "请在遥控端检查故障"
-        if s["state"] != "RL" or s["policy"] not in ("sonic", "supermimic_mode"):
-            return "请先进入 SONIC 或 SuperMimic 运控"
+        if s["state"] != "RL" or (s["policy"] not in ("sonic", "supermimic_mode") and not self.fallback(s["policy"])):
+            return "请先进入支持语音动作的运控"
         if s["planner"]["phase"] != "IDLE":
             return "请先停止步态规划器"
         if s.get("motion_rearm_required") or any(
@@ -156,9 +168,9 @@ class Operator:
             and self.status["interaction"]["phase"] in ("IDLE", "FINISHED", "REJECTED")
         )
 
-    def actions(self):
+    def actions(self, name=None):
         for policy in self.catalog["policies"]:
-            if policy["name"] == self.status["policy"]:
+            if policy["name"] == (name or self.status["policy"]):
                 return {a["key"] for a in policy["actions"]}
         return set()
 

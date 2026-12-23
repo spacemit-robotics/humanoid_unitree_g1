@@ -45,8 +45,16 @@ class Body:
         self.caps = self.capabilities()
         self.last_state = None
 
+    def action_policy(self, name):
+        if self.policy in ACTIONS[name]:
+            return self.policy
+        return self.op.fallback(self.policy)
+
     def key(self, name):
-        return ACTIONS[name].get(self.policy)
+        return ACTIONS[name].get(self.action_policy(name))
+
+    def available(self, name):
+        return self.key(name) in self.op.actions(self.action_policy(name))
 
     @property
     def allowed(self):
@@ -77,7 +85,6 @@ class Body:
             self.changed()
 
     def capabilities(self):
-        keys = self.op.actions()
         caps = []
         allowed = self.allowed
         for name in ACTIONS:
@@ -85,7 +92,7 @@ class Body:
                 cap = descriptor(name)
                 if name in self.disabled:
                     cap.update(available=False, unavailable_reason=self.disabled[name])
-                elif self.key(name) not in keys:
+                elif not self.available(name):
                     cap.update(available=False, unavailable_reason="当前动作目录未开放")
                 caps.append(cap)
         return caps
@@ -224,7 +231,7 @@ class Body:
                 raise Refusal("busy")
             if not self.can_start():
                 raise Refusal("blocked")
-            if name in self.disabled or self.key(name) not in self.op.actions():
+            if name in self.disabled or not self.available(name):
                 raise Refusal("unavailable")
             record = dict(
                 action_key=key,
@@ -246,6 +253,8 @@ class Body:
             self.cancel_sent = False
             self.returned_at = None
             self.motion_id = None
+            self.origin = self.policy
+            self.switch_to = None
             self.changed()
         return dict(action_key=key, state=record["state"])
 
@@ -326,6 +335,10 @@ class Body:
             self.grant = grant
         if not self.active and self.op.idle and self.op.settled:
             self.halted = True
+        if (self.active and self.switch_to and s["owns_control"] and self.authorized
+                and s["policy"] == self.switch_to and s["request"]["sequence"] == self.request_id
+                and s["request"]["operation"] == "policy" and s["request"]["phase"] in ("accepted", "completed")):
+            self.policy = self.switch_to
         if self.manual or s["policy"] != self.policy or self.op.issue() or (self.op.registered and not grant):
             self.disarm()
             if self.active and not s["owns_control"]:
@@ -357,6 +370,8 @@ class Body:
         try:
             if self.request_id is None:
                 await self._start(name)
+            elif self.switch_to:
+                await self._switch_progress(name)
             else:
                 await self._advance(name)
         except (Rejected, OSError) as error:
@@ -375,7 +390,7 @@ class Body:
         if self.cancel_code:
             self.finish("canceled", self.cancel_code)
             return
-        if not self.can_start() or self.key(name) not in self.op.actions():
+        if not self.can_start() or not self.available(name):
             self.finish("failed", "blocked")
             return
         try:
@@ -393,16 +408,60 @@ class Body:
             or not self.op.settled
             or not self.op.status["owns_control"]
             or self.op.status["policy"] != self.policy
-            or self.key(name) not in self.op.actions()
+            or not self.available(name)
             or self.cancel_code
         ):
             await self.op.request("release")
             self.finish("canceled" if self.cancel_code else "failed", self.cancel_code or "blocked")
             return
-        self.previous = self.op.status["interaction"]["sequence"]
         self.last_renew = time.monotonic()
+        target = self.action_policy(name)
+        if target != self.policy:
+            await self._switch(target)
+        else:
+            await self._play(name)
+
+    async def _play(self, name):
+        self.previous = self.op.status["interaction"]["sequence"]
         reply = await self.op.request("interaction", action=self.key(name))
         self.request_id = reply["request"]["sequence"]
+
+    async def _switch(self, target):
+        reply = await self.op.request("policy", policy=target)
+        self.request_id = reply["request"]["sequence"]
+        self.switch_to = target
+        self.switched_at = None
+
+    async def _switch_progress(self, name):
+        s = self.op.status
+        req = s["request"]
+        if not s["owns_control"]:
+            raise Rejected("切换期间语音控制权失效")
+        if self.cancel_code or time.monotonic() - self.started > descriptor(name)["max_duration_s"]:
+            self.cancel(self.cancel_code or "timeout")
+            await self.op.request("release")
+            self.finish("failed" if self.cancel_code == "timeout" else "canceled", self.cancel_code, halted=False)
+            return
+        if (req["operation"] != "policy" or req["sequence"] != self.request_id
+                or req["phase"] not in ("accepted", "completed")):
+            raise Rejected("语音策略切换未确认")
+        if req["phase"] == "completed":
+            if s["policy"] != self.switch_to:
+                raise Rejected("切换回执与实际策略不符")
+            if self.switched_at is None:
+                self.switched_at = time.monotonic()
+                self.op.quiet_since = None
+            # The controller acknowledges installation before the G1's 0.5 s blend ends.
+            if time.monotonic() - self.switched_at >= 0.5 and self.op.idle and self.op.settled:
+                self.switch_to = None
+                if self.policy == self.origin:
+                    await self._release()
+                elif self.key(name) in self.op.actions():
+                    await self._play(name)
+                else:
+                    raise Rejected("切换后动作不可用")
+                return
+        await self._renew()
 
     async def _advance(self, name):
         s = self.op.status
@@ -438,7 +497,10 @@ class Body:
                     self.returned_at = time.monotonic()
                     self.op.quiet_since = None
                 if self.op.settled:
-                    await self._release()
+                    if self.policy != self.origin and not self.cancel_code:
+                        await self._switch(self.origin)
+                    else:
+                        await self._release()
                     return
                 if time.monotonic() - self.returned_at >= 1.5:
                     raise Rejected("收到动作结束，但未确认关节和 IMU 收稳")
@@ -459,6 +521,9 @@ class Body:
                 self.cancel_sent = True
             elif not self.cancel_code:
                 self.phase("running")
+        await self._renew()
+
+    async def _renew(self):
         if time.monotonic() - self.last_renew >= 0.2:
             await self.op.request("renew")
             self.last_renew = time.monotonic()

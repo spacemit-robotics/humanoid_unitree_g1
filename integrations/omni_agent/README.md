@@ -1,6 +1,6 @@
 # G1 语音动作
 
-推荐用 `--listen` 启动。操作员仍可遥控，语音端只对话。要执行动作，先让 G1 在 SONIC 或 SuperMimic 下站稳、释放遥控权，再在网页、Android 操作台或本机授权。编译 G1 不会自动启用服务。
+推荐用 `--listen` 启动。操作员仍可遥控，语音端只对话。要执行动作，先让 G1 在支持语音的 RL 策略下站稳、释放遥控权，再在网页、Android 操作台或本机授权。编译 G1 不会自动启用服务。
 
 ```text
 VoiceKit（唤醒、识别、播报）或文字终端
@@ -8,12 +8,16 @@ VoiceKit（唤醒、识别、播报）或文字终端
     → 本机 body/1 套接字
     → G1 启动器内的 g1_runtime
     → operator_service 的 WebSocket v1
-    → 当前 RL 策略的交互动作
+    → 当前策略的交互动作，或临时切到 SONIC 执行后切回
 ```
 
 [启动器](g1_agent.py) 读取 [应用配置](robot.toml)，在用户私有目录下启动本体服务和独立的 Omni Agent 子进程。
 [动作表](body.json) 将能力名映射到策略动作键。[本体适配器](g1_runtime/body.py) 只接受空参数，并在派发时复核当前策略、HMI 目录与现场禁用清单。
-语音没有上电、切策略、速度、步态规划、导航、移动操作、解锁或任意文件播放入口。
+语音没有上电、任意选择策略、速度、步态规划、导航、移动操作、解锁或任意文件播放入口。
+
+在 LocoMode、MJLab 或 BFM-Zero 下说“挥挥手”，本体会按 [G1 配置](../../config/g1.yaml) 的 `voice_action_policy` 切到 SONIC，确认策略切换、等待 0.5 秒过渡并复核站稳后才播放。动作正常完成并收稳后切回原策略，再次站稳后交权。SONIC 和 SuperMimic 优先执行本策略已有的动作。SuperMimic 没有对应映射时才借用 SONIC。RL Gym 未配置语音切换。
+
+全程使用同一次独占控制权。接管或取消后不再发起新的切换，也不补播动作。接管时以操作台显示的实际策略为准。
 
 | 口令示例 | SONIC | SuperMimic | 条件 |
 | --- | --- | --- | --- |
@@ -21,7 +25,7 @@ VoiceKit（唤醒、识别、播报）或文字终端
 | 鼓掌、拍拍手 | `clap_short` | `sm_clap_short` | 快脑 |
 | 飞吻、来个飞吻 | `blow_kiss` | `sm_blow_kiss` | 快脑 |
 | 握手、握个手 | `handshake` | `sm_handshake` | 启用慢脑，确认对方站稳且愿意握手 |
-| 跳个舞、跳玛卡莲娜舞 | `macarena` | 不开放 | 启用慢脑，确认周围有足够空间 |
+| 跳个舞、跳玛卡莲娜舞 | `macarena` | 借用 SONIC | 启用慢脑，确认周围有足够空间 |
 
 后两项按 `elevated` 注册，由核心对慢脑的动作提议发起确认。未启用慢脑时不公布这两项。
 慢脑指 Omni Agent 的语言模型规划进程，和 SONIC 的步态规划器分别运行。此入口要求步态规划器空闲。
@@ -79,7 +83,7 @@ python "$agent" --sim --status
 
 ## 动作交接
 
-启动器从 `${XDG_STATE_HOME:-$HOME/.local/state}/humanoid-operator/g1/connection.json` 读取本机 HMI 凭据，可用 `--connection` 指定文件。仿真和实机的会话目录分开。需要配套的 `humanoid_common` 和启用 `operator_service.managed_motion` 的 G1 配置。常驻连接仅用 `voice_token`。本机命令经私有的 `operator.sock` 请求授权，启动器用单独的人工连接执行与网页相同的 `voice_grant`。大脑使用的 `body/1` 没有授权指令。人工持权、策略改变、故障或反馈过期都会撤权，遥控释放后需重新授权。
+启动器从 `${XDG_STATE_HOME:-$HOME/.local/state}/humanoid-operator/g1/connection.json` 读取本机 HMI 凭据，可用 `--connection` 指定文件。仿真和实机的会话目录分开。需要配套的 `humanoid_common` 和启用 `operator_service.managed_motion` 的 G1 配置。常驻连接仅用 `voice_token`。本机命令经私有的 `operator.sock` 请求授权，启动器用单独的人工连接执行与网页相同的 `voice_grant`。大脑使用的 `body/1` 没有授权指令。人工持权、本次语音请求以外的策略改变、故障或反馈过期都会撤权，遥控释放后需重新授权。
 
 - 大脑租约 2 秒。仅派发时申请 HMI 独占控制权，复核当前策略、RL 状态、步态规划器空闲、速度归零和反馈。每约 200 ms 续租，状态约每 50 ms 更新，单次请求限时 400 ms。重复动作键不会重复播放。
 - 普通动作上限 30 秒，舞蹈 120 秒。取消走现有 `cancel`，由控制器收回到 RL 待命。语音端不写速度、关节目标、阻尼或电源状态。收回限时 2.5 秒，Core 取消限时 3 秒。超时或回报不匹配时终止连接，不重发。HMI 负责处理失联后的控制权和动作。

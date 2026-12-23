@@ -701,6 +701,7 @@ rl_policy:
       walk_mjlab:
         runtime: *g1_cpu_runtime
         display_name: 常规运控（MJLab）
+        voice_action_policy: sonic
         switch_group: full_body
         policy_switch: {transition_duration: 0.5}
         # Unitree 官方 unitree_rl_mjlab G1 velocity 示例模型：29DOF、50Hz、零命令站立。
@@ -947,6 +948,7 @@ rl_policy:
       stand:
         runtime: *g1_cpu_runtime
         display_name: 常规运控（LocoMode）
+        voice_action_policy: sonic
         switch_group: full_body
         policy_switch: {transition_duration: 0.5}
         # policy_29dof.pt 转换的全身站立/行走策略（LSTM，ISAACLab/RSL-RL 训练）
@@ -1471,6 +1473,7 @@ rl_policy:
       # 同一策略实例保持待命并执行 supermimic_actions 中的动作，切换动作只替换参考。
       supermimic_mode:
         display_name: SuperMimic 运控
+        voice_action_policy: sonic
         switch_group: full_body
         policy_switch: {transition_duration: 0.5}
         model_path: "policy/supermimic/policy.onnx"
@@ -1534,6 +1537,7 @@ rl_policy:
 
       bfm_zero:
         display_name: BFM-Zero 全身运控
+        voice_action_policy: sonic
         enabled_in: [sim, real]
         switch_group: full_body
         policy_switch: {transition_duration: 0.5}

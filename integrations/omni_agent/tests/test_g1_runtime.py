@@ -63,6 +63,69 @@ class Session(unittest.IsolatedAsyncioTestCase):
         args = dict(action_key="wave-1", epoch=lease["epoch"], args={}, capability_id="wave")
         await self.body.command(self.peer, "action.submit", args)
 
+    def walk(self):
+        self.op.catalog["policies"][0]["switch_group"] = "body"
+        self.op.catalog["policies"].append(
+            dict(name="stand", switch_group="body", voice_action_policy="sonic", actions=[])
+        )
+        self.op.status["policy"] = "stand"
+        self.body = Body(self.op)
+
+    async def switched(self, name):
+        self.assertEqual(self.op.calls[-1], ("policy", {"policy": name}))
+        self.op.status["request"]["phase"] = "completed"
+        self.op.status["policy"] = name
+        await self.body.poll()
+        self.assertTrue(self.body.authorized)
+        self.assertEqual(self.op.calls[-1][0], "policy")
+        self.body.switched_at -= 1
+        await self.body.poll()
+
+    async def test_wave_round_trip_keeps_one_lease_and_grant(self):
+        self.walk()
+        await self.submit()
+        await self.body.poll()
+        await self.switched("sonic")
+        self.assertEqual(self.op.calls[-1], ("interaction", {"action": "wave_high"}))
+        self.op.ack("FINISHED")
+        await self.body.poll()
+        self.assertTrue(self.body.active)
+        await self.switched("stand")
+        self.assertEqual([op for op, _ in self.op.calls], ["acquire", "policy", "interaction", "policy", "release"])
+        self.assertTrue(self.body.authorized)
+        self.assertEqual(self.body.actions["wave-1"]["state"], "succeeded")
+
+    async def test_no_fallback_outside_group_or_missing_action(self):
+        self.walk()
+        self.op.catalog["policies"][0]["switch_group"] = "other"
+        self.assertFalse(self.body.capabilities())
+        self.op.catalog["policies"][0].update(switch_group="body", actions=[])
+        with self.assertRaisesRegex(Refusal, "unavailable"):
+            await self.submit()
+        self.assertFalse(self.op.calls)
+
+    async def test_takeover_during_switch_does_not_play_or_restore(self):
+        self.walk()
+        await self.submit()
+        await self.body.poll()
+        self.op.status.update(policy="sonic", owner="android#4", owns_control=False)
+        self.op.status["request"]["phase"] = "completed"
+        await self.body.poll()
+        self.op.status["owner"] = ""
+        await self.body.poll()
+        self.assertFalse(self.body.authorized)
+        self.assertEqual(self.body.actions["wave-1"]["state"], "canceled")
+        self.assertEqual([op for op, _ in self.op.calls], ["acquire", "policy"])
+
+    async def test_no_action_on_replaced_policy_receipt(self):
+        self.walk()
+        await self.submit()
+        await self.body.poll()
+        self.op.status["request"]["sequence"] += 1
+        with self.assertRaises(Rejected):
+            await self.body.poll()
+        self.assertEqual([op for op, _ in self.op.calls], ["acquire", "policy"])
+
     async def test_takeover_waits_for_confirmed_return_without_second_cancel(self):
         self.op.registered = True
         authority = dict(source="none", grant=3, returning=False)
