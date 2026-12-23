@@ -34,12 +34,14 @@ class Phrases(unittest.TestCase):
         brain = FastBrain(catalog, labels=fast["judge_labels"], phrases=fast["phrases"],
                           misheard=fast["misheard"], beyond=fast["beyond"])
         for phrase, name in [
-            ("打个招呼", "wave"), ("给大家挥挥手", "wave"),
+            ("打个招呼", "wave"), ("给大家挥挥手", "wave"), ("鼓掌。", "clap"),
             ("跟大家挥个手", "wave"), ("挥挥手", "wave"), ("帮我鼓个掌", "clap"), ("来个飞吻", "kiss")
         ]:
             decision = brain.decide(phrase)
             self.assertEqual(decision.kind, "act", phrase)
             self.assertEqual([m.cap.id for m in decision.matches], ["body:" + name])
+        for phrase in ("U掌.", "来个飞闻。", "来个飞。", "."):
+            self.assertEqual(brain.decide(phrase).kind, "slow", phrase)
         for online in (False, True):
             brain.judge = SimpleNamespace(ready=online)
             for phrase in ("停下", "别动", "别跳了", "亭下"):
@@ -444,6 +446,8 @@ class Site(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             site = Path(tmp)
             g1_site.init(site)
+            voice = json.loads((site / "draft/voicekit.json").read_text())
+            self.assertEqual(voice["audio"]["asr"]["language"], "zh")
             data = site / "draft/body.json"
             data.write_text('{"disabled":{"wave":"test"}}')
             g1_site.init(site)

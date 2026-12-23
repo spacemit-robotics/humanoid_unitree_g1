@@ -13,6 +13,9 @@ persona = """用中文简短回答。只从当前可用能力中选择动作。�
 [core.limits]
 cancel_timeout_s = 3.0
 
+[core.lines]
+planner_offline = "这句没听明白，请再说一遍。"
+
 [core.fast]
 # The SDK already owns wave grammar. Guard negation, narration and mixed requests before it.
 # A high score alone cannot resolve negation. The optional judge is for simulation evaluation.

@@ -17,7 +17,7 @@ VoiceKit（唤醒、识别、播报）或文字终端
 
 在 LocoMode、MJLab 或 BFM-Zero 下说“挥挥手”，本体会按 [G1 配置](../../config/g1.yaml) 的 `voice_action_policy` 切到 SONIC，确认策略切换、等待 0.5 秒过渡并复核站稳后才播放。动作正常完成并收稳后切回原策略，再次站稳后交权。SONIC 和 SuperMimic 优先执行本策略已有的动作。SuperMimic 没有对应映射时才借用 SONIC。RL Gym 未配置语音切换。
 
-全程使用同一次独占控制权。接管或取消后不再发起新的切换，也不补播动作。接管时以操作台显示的实际策略为准。
+每个动作从切换到返回都使用同一次独占控制权。动作间释放执行租约，保留语音授权。接管或取消后不再发起新的切换，也不补播动作。接管时以操作台显示的实际策略为准。
 
 | 口令示例 | SONIC | SuperMimic | 条件 |
 | --- | --- | --- | --- |
@@ -75,6 +75,9 @@ python "$agent" --sim --status
 独立停止命令为 `python "$agent" --sim --stop`。它无需 ASR、Core 或 Planner 正常工作，仍依赖本体和 HMI 通信。若未确认收回或停止记录落盘失败，命令报错。检查现场后再授权。独立停止不替代硬件急停。
 
 ## 快脑、慢脑和语音
+
+- 新建站点默认使用 SenseVoice 中文识别，适合中文短口令。已有站点需在 `draft/voicekit.json` 里将 `audio.asr.language` 设为 `zh`。如需多语言识别，可改为 `auto`。未匹配快脑且慢脑离线时，通过 `robot.toml` 的 `core.lines.planner_offline` 提示重说。保持误识别文本与实际意图分开，避免把含义不明的片段绑定到动作。
+- 语音动作已授权时，由 VoiceKit 负责语音应答。配套的 `operator_audio` 不再重复播报临时接管、策略名和动作名。故障、掉电和安全状态提示保留。人工接管时恢复遥控提示。
 
 - [robot.toml](robot.toml) 中的 `[core.fast.phrases]` 定义整句口令，`misheard` 修正听错的整句，`beyond` 把否定、转述和混合请求等交给慢脑。“挥手”和“打招呼”沿用 SDK 的标准语法。规则只能覆盖已知情形。未配慢脑时，无法处理的请求只有固定应答。
 - `[core.fast.judge_labels]` 定义判断服务可选的动作。默认不开判断模型。通用 Laya 在 PC 测试中曾把“不挥手”判断成挥手，提高置信度门槛也无法消除这类误判。`laya-multilingual-v1` 和 Go2 专用的 `laya-go2-pilot-q-v1` 仅允许仿真评估。要试用 `[plugins.judge]`，需先安装匹配的 Intent 和模型。SDK 的 Laya 插件默认需要 SpaceMIT EP，纯 CPU 构建不能直接运行此插件。

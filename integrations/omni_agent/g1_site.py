@@ -39,7 +39,7 @@ def init(site):
             "kws": {"model_dir": str(Path.home() / ".cache/models/kws/xiaojin-v1")},
             "wake_ack": {"file": str(site / "im_here.wav"), "gain_db": -18},
             "vad": {"model": "silero"},
-            "asr": {"model": "sensevoice", "threads": 2},
+            "asr": {"model": "sensevoice", "language": "zh", "threads": 2},
             "tts": {"model": "matcha_zh_en", "threads": 2},
         },
     }
