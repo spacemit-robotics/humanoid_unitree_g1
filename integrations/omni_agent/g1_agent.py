@@ -67,7 +67,7 @@ async def run_agent(root, args, operator):
     site = tomllib.loads(cfg.read_text(encoding="utf-8"))
     planner = site.get("planner", {}).get("model")
     judge = site.get("plugins", {}).get("judge")
-    body = Body(operator, planner=bool(planner), disabled=exclusions(args.body),
+    body = Body(operator, disabled=exclusions(args.body),
                 authorized=False, record=StopRecord(root))
     await operator.register()
     if not args.listen:

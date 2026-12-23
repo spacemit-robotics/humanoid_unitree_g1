@@ -78,19 +78,20 @@ class Operator:
                     max_joint_speed_rad_s=max(map(abs, f["joint_velocities"])),
                     gyro_rad_s=math.hypot(*f["angular_velocity"]))
 
-    def fallback(self, policy):
-        # Only allow a one-hop transition explicitly advertised by the installed HMI.
+    def targets(self, policy):
+        """Prioritize native playback, then one advertised same-group transition."""
         policies = {p["name"]: p for p in self.catalog["policies"]}
         origin = policies.get(policy, {})
-        target = origin.get("voice_action_policy")
-        if (target == "sonic" and origin.get("switch_group")
-                and origin["switch_group"] == policies.get(target, {}).get("switch_group")):
-            return target
-        return None
+        group = origin.get("switch_group")
+        if policy in ("sonic", "supermimic_mode", "bfm_zero"):
+            yield policy
+        for target in origin.get("voice_action_policies", []):
+            if (target in ("sonic", "supermimic_mode", "bfm_zero") and target != policy
+                    and group and policies.get(target, {}).get("switch_group") == group):
+                yield target
 
     async def register(self):
-        policies = [p["name"] for p in self.catalog["policies"]
-                    if p["name"] in ("sonic", "supermimic_mode") or self.fallback(p["name"])]
+        policies = [p["name"] for p in self.catalog["policies"] if any(self.targets(p["name"]))]
         await self.request("voice_register", policies=policies)
         self.registered = True
         await self.refresh()
@@ -148,7 +149,7 @@ class Operator:
             return "运控状态过期"
         if s["fault"]["active"] or s["fault"]["latched"]:
             return "请在遥控端检查故障"
-        if s["state"] != "RL" or (s["policy"] not in ("sonic", "supermimic_mode") and not self.fallback(s["policy"])):
+        if s["state"] != "RL" or not any(self.targets(s["policy"])):
             return "请先进入支持语音动作的运控"
         if s["planner"]["phase"] != "IDLE":
             return "请先停止步态规划器"
@@ -171,7 +172,7 @@ class Operator:
     def actions(self, name=None):
         for policy in self.catalog["policies"]:
             if policy["name"] == (name or self.status["policy"]):
-                return {a["key"] for a in policy["actions"]}
+                return {a["key"] for a in policy["actions"]}.intersection(policy.get("voice_actions", []))
         return set()
 
 

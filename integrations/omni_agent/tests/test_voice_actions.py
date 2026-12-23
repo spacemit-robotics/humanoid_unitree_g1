@@ -51,6 +51,7 @@ class SimulatedHmi(Operator):
             "policies": [
                 {
                     "name": policy,
+                    "voice_actions": ["wave_high", "sm_wave_high", "clap_short", "handshake", "blow_kiss"],
                     "actions": [
                         {"key": key} for key in ("wave_high", "sm_wave_high", "macarena", "clap_short", "handshake")
                     ],
@@ -158,18 +159,20 @@ class VoiceActions(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.hmi.calls)
 
     async def test_catalog_and_policy(self):
-        for name in ("macarena", "handshake", "../wave", "start", "stand"):
+        for name in ("macarena", "street", "../wave", "start", "stand"):
             with self.assertRaisesRegex(Refusal, "unsupported_capability"):
                 await self.submit(capability_id=name)
         with self.assertRaisesRegex(Refusal, "unavailable"):
             await self.submit(capability_id="kiss")
         with self.assertRaisesRegex(Refusal, "invalid_args"):
             await self.submit(args=dict(action="macarena"))
-        caps = {c["capability_id"]: c for c in Body(self.hmi, planner=True).caps}
-        for name in ("macarena", "handshake"):
+        caps = {c["capability_id"]: c for c in Body(self.hmi).caps}
+        self.assertNotIn("macarena", caps)
+        self.assertEqual(caps["handshake"]["risk_class"], "normal")
+        for name in ("rhythm_2", "rhythm_3", "rhythm_4", "twist", "sakura"):
             self.assertEqual(caps[name]["risk_class"], "elevated")
             self.assertTrue(caps[name]["operator_checks"])
-        sm = Body(SimulatedHmi("supermimic_mode"), planner=True)
+        sm = Body(SimulatedHmi("supermimic_mode"))
         self.assertEqual(sm.key("wave"), "sm_wave_high")
         self.assertNotIn("macarena", sm.allowed)
 

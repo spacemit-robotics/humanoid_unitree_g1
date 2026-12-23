@@ -105,7 +105,7 @@ class Driver(SimulatedHmi):
 
 async def serve():
     hmi = Driver()
-    body = Body(hmi, planner=True, record=hmi.record)
+    body = Body(hmi, record=hmi.record)
     try:
         take_permit(Path.cwd())
     except Rejected:

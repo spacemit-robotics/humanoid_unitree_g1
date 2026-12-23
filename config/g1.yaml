@@ -701,7 +701,7 @@ rl_policy:
       walk_mjlab:
         runtime: *g1_cpu_runtime
         display_name: 常规运控（MJLab）
-        voice_action_policy: sonic
+        voice_action_policies: [sonic, supermimic_mode, bfm_zero]
         switch_group: full_body
         policy_switch: {transition_duration: 0.5}
         # Unitree 官方 unitree_rl_mjlab G1 velocity 示例模型：29DOF、50Hz、零命令站立。
@@ -948,7 +948,7 @@ rl_policy:
       stand:
         runtime: *g1_cpu_runtime
         display_name: 常规运控（LocoMode）
-        voice_action_policy: sonic
+        voice_action_policies: [sonic, supermimic_mode, bfm_zero]
         switch_group: full_body
         policy_switch: {transition_duration: 0.5}
         # policy_29dof.pt 转换的全身站立/行走策略（LSTM，ISAACLab/RSL-RL 训练）
@@ -1384,6 +1384,11 @@ rl_policy:
       sonic:
         display_name: SONIC 运控
         runtime: *g1_cpu_runtime
+        voice_action_policies: [supermimic_mode, bfm_zero]
+        voice_actions: [wave_high, clap_short, blow_kiss, handshake,
+                        wave_chest, greeting_sequence, rhythm_1, standing,
+                        slow_walk, rhythm_2, rhythm_3, rhythm_4,
+                        twist, sakura_sway]
         switch_group: full_body
         policy_switch: {transition_duration: 0.5}
         # GEAR-SONIC: reference -> encoder -> latent + history -> decoder.
@@ -1473,7 +1478,12 @@ rl_policy:
       # 同一策略实例保持待命并执行 supermimic_actions 中的动作，切换动作只替换参考。
       supermimic_mode:
         display_name: SuperMimic 运控
-        voice_action_policy: sonic
+        voice_action_policies: [sonic, bfm_zero]
+        voice_actions: [sm_wave_high, sm_clap_short, sm_blow_kiss, sm_handshake,
+                        sm_wave_chest, sm_clap, sm_greeting_sequence, sm_point,
+                        sm_rhythm_1, sm_dance, sm_langzi_tiqiu, sm_standby,
+                        sm_walk, sm_rhythm_2, sm_rhythm_3, sm_rhythm_4,
+                        sm_twist, sm_sakura_sway]
         switch_group: full_body
         policy_switch: {transition_duration: 0.5}
         model_path: "policy/supermimic/policy.onnx"
@@ -1537,8 +1547,11 @@ rl_policy:
 
       bfm_zero:
         display_name: BFM-Zero 全身运控
-        voice_action_policy: sonic
         enabled_in: [sim, real]
+        voice_action_policies: [sonic, supermimic_mode]
+        voice_actions: [dance1_subject3_505, dance2_subject4_700, dance1_subject3_4024, dance1_subject2_2877,
+                        stand_goal, walk2_subject1_2588, fight1_subject3_10229, dance1_subject2_1150,
+                        dance1_subject3_4700, fight1_subject3_11981]
         switch_group: full_body
         policy_switch: {transition_duration: 0.5}
         # K3 RowDot uses the inference caller and one OpenMP worker.

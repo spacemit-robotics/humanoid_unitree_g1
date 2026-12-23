@@ -32,8 +32,11 @@ class Phrases(unittest.TestCase):
         caps = [from_body(descriptor(name)) for name in ACTIONS]
         catalog = SimpleNamespace(items={cap.id: cap for cap in caps})
         brain = FastBrain(catalog, labels=fast["judge_labels"], phrases=fast["phrases"],
-                          misheard=fast["misheard"], beyond=fast["beyond"])
+                          misheard=fast["misheard"], beyond=fast["beyond"], exact=fast["exact"],
+                          replies=fast["replies"], confirm_phrases=fast["confirm_phrases"])
         for phrase, name in [
+            ("握手", "handshake"), ("胸前挥手", "wave_chest"), ("挥手鼓掌飞吻", "greeting"),
+            ("长鼓掌", "clap_long"), ("慢走", "slow_walk"), ("走路", "walk"), ("待命", "standby"),
             ("打个招呼", "wave"), ("给大家挥挥手", "wave"), ("鼓掌。", "clap"),
             ("跟大家挥个手", "wave"), ("挥挥手", "wave"), ("帮我鼓个掌", "clap"), ("来个飞吻", "kiss")
         ]:
@@ -44,14 +47,58 @@ class Phrases(unittest.TestCase):
             self.assertEqual(brain.decide(phrase).kind, "slow", phrase)
         for online in (False, True):
             brain.judge = SimpleNamespace(ready=online)
+            self.assertEqual(brain.decide("跳个舞").kind, "reply")
+            self.assertFalse(brain.dismisses("待命"))
+            for phrase in ("律动二", "律动3", "律动四", "扭扭舞", "樱花胜利摇摆"):
+                self.assertEqual(brain.decide(phrase).kind, "confirm")
             for phrase in ("停下", "别动", "别跳了", "亭下"):
                 self.assertEqual(brain.decide(phrase).kind, "stop", phrase)
             for phrase in ("鼓掌再挥手", "拍手再挥手", "跳个舞再挥挥手", "握个手再挥手",
                            "去厨房挥手", "去会议室跟大家挥手", "拿个杯子挥挥手", "不要挥手",
                            "不挥手", "我不想让你挥手", "我没叫你挥手", "我在教你挥手", "我说挥手你就挥手",
                            "她教你招招手", "谢谢你", "唱首歌", "不需要打招呼",
-                           "你会挥手吗", "先挥手再鼓掌", "握手", "跳个舞"):
+                           "你会挥手吗", "先挥手再鼓掌", "向前走一米", "左转九十度", "街舞", "行走转身", "低姿前进"):
                 self.assertEqual(brain.decide(phrase).kind, "slow", phrase)
+
+    def test_entire_site_inventory(self):
+        fast = tomllib.loads(PROFILE.with_name("robot.toml").read_text())["core"]["fast"]
+        direct = {f"body:{k}" for k, v in ACTIONS.items() if "confirm" not in v}
+        elevated = {f"body:{k}" for k, v in ACTIONS.items() if "confirm" in v}
+        self.assertEqual((len(direct), len(elevated)), (25, 5))
+        self.assertEqual(set(fast["judge_labels"]), direct | {"stop", "none"})
+        self.assertEqual(set(fast["phrases"].values()), direct | {"stop"})
+        self.assertEqual(set(fast["confirm_phrases"].values()), elevated)
+        self.assertEqual(fast["replies"]["跳个舞"], "想跳哪支？")
+
+    @unittest.skipUnless(find_spec("yaml"), "requires PyYAML")
+    def test_hmi_and_body_have_the_same_allowlist(self):
+        import yaml
+
+        cfg = yaml.safe_load((PROFILE.parents[2] / "config/g1.yaml").read_text())
+        policies = cfg["rl_policy"]["onnx_infer"]["policies"]
+        catalog = []
+        for name, policy in policies.items():
+            if "voice_action_policies" not in policy:
+                continue
+            keys = {v[name] for v in ACTIONS.values() if name in v}
+            self.assertEqual(keys, set(policy.get("voice_actions", [])))
+            if keys:
+                group = cfg[policy["policy_adapter"]["catalog"]]
+                for key in keys:
+                    self.assertIn(key, group["action_names"])
+                    self.assertIn("real", group["actions"][key].get("enabled_in", ["real"]))
+            catalog.append(dict(policy, name=name, actions=[{"key": k} for k in keys]))
+        self.assertEqual(len(catalog), 5)
+        for origin in catalog:
+            hmi = SimulatedHmi(origin["name"])
+            hmi.catalog["policies"] = catalog
+            body = Body(hmi)
+            self.assertEqual(len(body.caps), 30)
+            self.assertTrue(all(c["available"] for c in body.caps))
+            self.assertEqual(body.action_policy("clap_long"), "supermimic_mode")
+            self.assertEqual(body.action_policy("raise_arm"), "bfm_zero")
+            self.assertEqual(body.action_policy("slow_walk"), "sonic")
+            self.assertEqual(body.key("walk"), "sm_walk")
 
 
 class Session(unittest.IsolatedAsyncioTestCase):
@@ -68,7 +115,7 @@ class Session(unittest.IsolatedAsyncioTestCase):
     def walk(self):
         self.op.catalog["policies"][0]["switch_group"] = "body"
         self.op.catalog["policies"].append(
-            dict(name="stand", switch_group="body", voice_action_policy="sonic", actions=[])
+            dict(name="stand", switch_group="body", voice_action_policies=["sonic"], actions=[])
         )
         self.op.status["policy"] = "stand"
         self.body = Body(self.op)

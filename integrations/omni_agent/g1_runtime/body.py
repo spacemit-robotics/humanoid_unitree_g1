@@ -22,12 +22,11 @@ class Refusal(Exception):
 
 
 class Body:
-    def __init__(self, operator, *, planner=False, disabled=None, authorized=True, record=None):
+    def __init__(self, operator, *, disabled=None, authorized=True, record=None):
         self.op = operator
         self.control_lock = asyncio.Lock()
         self.grant = 0
         self.policy = operator.status["policy"]
-        self.planner = planner
         self.disabled = disabled or {}
         self.boot = secrets.token_hex(12)
         self.epoch = secrets.token_hex(16)
@@ -46,9 +45,7 @@ class Body:
         self.last_state = None
 
     def action_policy(self, name):
-        if self.policy in ACTIONS[name]:
-            return self.policy
-        return self.op.fallback(self.policy)
+        return next((p for p in self.op.targets(self.policy) if p in ACTIONS[name]), None)
 
     def key(self, name):
         return ACTIONS[name].get(self.action_policy(name))
@@ -58,10 +55,7 @@ class Body:
 
     @property
     def allowed(self):
-        return {
-            name for name in ACTIONS
-            if self.key(name) and (self.planner or descriptor(name)["risk_class"] == "normal")
-        }
+        return {name for name in ACTIONS if self.key(name)}
 
     def can_start(self):
         return (self.op.idle and self.op.settled and not self.op.status["owner"]
