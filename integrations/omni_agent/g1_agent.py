@@ -130,6 +130,7 @@ async def run_agent(root, args, operator):
         transport.close()
         # Drop the operator lease before waiting for any model process to exit.
         await operator.ws.close()
+        body.close()
         for proc in children:
             if proc.returncode is None:
                 proc.terminate()

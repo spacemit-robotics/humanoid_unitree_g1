@@ -170,6 +170,174 @@ class Session(unittest.IsolatedAsyncioTestCase):
         self.body.switched_at -= 1
         await self.body.poll()
 
+    async def test_acquire_rechecks_voice_grant_before_any_dispatch(self):
+        for grant, held, switching in ((0, True, False), (9, True, True), (0, False, False)):
+            with self.subTest(grant=grant, held=held, switching=switching):
+                self.op = SimulatedHmi()
+                self.body = Body(self.op, authorized=False)
+                if switching:
+                    self.walk()
+                auth = dict(source="voice", grant=8, returning=False)
+                self.op.registered = True
+                self.op.status.update(automation=auth)
+                await self.body.poll()
+                await self.submit()
+                request = self.op.request
+
+                async def race(op, **args):
+                    reply = await request(op, **args)
+                    if op == "acquire":
+                        auth["grant"] = grant
+                        if not held:
+                            self.op.status.update(owner="web", owns_control=False)
+                    return reply
+
+                self.op.request = race
+                await self.body.poll()
+                self.assertEqual([c[0] for c in self.op.calls], ["acquire", "release"] if held else ["acquire"])
+                self.assertFalse(self.body.authorized)
+                self.assertIsNone(self.body.holder)
+                self.assertIsNone(self.body.active)
+                self.assertEqual(self.body.actions["wave-1"]["code"], "ownership_lost")
+
+    def quiet_frame(self, sequence):
+        self.op.observe(dict(stream_id=1, sequence=sequence, available=True, fresh=True,
+                             joint_positions=[0]*29, joint_velocities=[0]*29,
+                             orientation=[1, 0, 0, 0], angular_velocity=[0]*3))
+
+    async def test_takeover_requires_quiet_frames_after_return(self):
+        self.op.monitoring = self.op.registered = True
+        auth = dict(source="voice", grant=8, returning=False)
+        self.op.status.update(automation=auth)
+        self.quiet_frame(1)
+        self.op.quiet_since -= 0.25
+        self.quiet_frame(2)
+        await self.body.poll()
+        await self.submit()
+        await self.body.poll()
+        self.op.ack("PLAYING")
+        await self.body.poll()
+        auth.update(source="manual", grant=0, returning=True)
+        self.op.status.update(owner="web", owns_control=False)
+        self.op.ack("BLEND_OUT")
+        await self.body.poll()
+        self.op.status["interaction"]["phase"] = "FINISHED"
+        self.quiet_frame(3)
+        await self.body.poll()
+        auth["returning"] = False
+        await self.body.poll()
+        self.quiet_frame(3)
+        await self.body.poll()
+        self.assertFalse(self.body.idle.is_set())
+        self.assertFalse(self.body.state()["stopped"])
+        self.assertIsNone(self.op.quiet_since)
+        self.quiet_frame(4)
+        await self.body.poll()
+        self.assertIsNotNone(self.body.active)
+        self.op.quiet_since -= 0.25
+        self.quiet_frame(5)
+        await self.body.poll()
+        self.assertTrue(self.body.state()["stopped"])
+        self.assertTrue(self.body.actions["wave-1"]["halted"])
+        self.assertEqual([op for op, _ in self.op.calls], ["acquire", "interaction"])
+
+    async def test_cancel_during_policy_blend_waits_without_replay(self):
+        self.walk()
+        await self.submit()
+        await self.body.poll()
+        self.op.status.update(policy="sonic")
+        self.op.status["request"]["phase"] = "completed"
+        await self.body.poll()
+        await self.body.command(self.peer, "action.cancel", {"action_key": "wave-1"})
+        self.body.switched_at -= 0.25
+        await self.body.poll()
+        await self.body.poll()
+        self.assertFalse(self.body.state()["motion_ready"])
+        args = dict(action_key="wave-2", epoch=self.body.epoch, args={}, capability_id="wave")
+        with self.assertRaisesRegex(Refusal, "busy|blocked"):
+            await self.body.command(self.peer, "action.submit", args)
+        self.body.switched_at -= 0.3
+        await self.body.poll()
+        self.assertTrue(self.body.state()["motion_ready"])
+        self.assertEqual(self.body.actions["wave-1"]["state"], "canceled")
+        self.assertTrue(self.body.actions["wave-1"]["halted"])
+        self.assertEqual([op for op, _ in self.op.calls], ["acquire", "policy", "release"])
+        await self.body.command(self.peer, "action.submit", args)
+        await self.body.poll()
+        self.assertEqual(self.op.calls[-1][0], "interaction")
+
+    async def test_cancel_withdraws_pending_switch_and_waits_for_actual_policy(self):
+        self.walk()
+        await self.submit()
+        await self.body.poll()
+        self.body.cancel("brain_cancel")
+        await self.body.poll()
+        self.assertFalse(self.op.status["owns_control"])
+        self.op.status["request"]["phase"] = "cancelled"
+        await self.body.poll()
+        self.assertFalse(self.body.state()["motion_ready"])
+        await asyncio.sleep(0.51)
+        await self.body.poll()
+        self.assertTrue(self.body.state()["motion_ready"])
+        self.assertEqual(self.body.actions["wave-1"]["state"], "canceled")
+        self.assertEqual([op for op, _ in self.op.calls], ["acquire", "policy", "release"])
+
+    async def test_switch_cancel_timeout_revokes_grant(self):
+        self.walk()
+        self.op.registered = True
+        auth = dict(source="voice", grant=8, returning=False)
+        self.op.status.update(automation=auth)
+        await self.body.poll()
+        await self.submit()
+        await self.body.poll()
+        self.op.status.update(policy="sonic")
+        self.op.status["request"]["phase"] = "completed"
+        await self.body.poll()
+        self.body.cancel("brain_cancel")
+        self.body.cancel_deadline = 0
+        request = self.op.request
+
+        async def disarm(op, **args):
+            if op == "voice_disarm":
+                auth["grant"] = 0
+                self.op.status.update(owner="", owns_control=False)
+            else:
+                await request(op, **args)
+
+        self.op.request = disarm
+        await self.body.poll()
+        self.assertFalse(self.body.authorized)
+        self.assertFalse(auth["grant"])
+        self.assertFalse(self.body.actions["wave-1"]["halted"])
+        self.assertFalse(self.body.state()["stopped"])
+        self.assertFalse(self.body.can_start())
+
+    async def test_history_eviction_never_replays_a_key(self):
+        self.addCleanup(self.body.close)
+        self.body.arm()
+        lease = await self.body.command(self.peer, "lease.acquire", {})
+        first = dict(action_key="0", epoch=lease["epoch"], args={}, capability_id="wave")
+        for i in range(70):
+            await self.body.command(self.peer, "action.submit", dict(first, action_key=str(i)))
+            if i < 69:
+                self.body.finish("succeeded", "completed")
+        self.assertLessEqual(len(self.body.actions), 32)
+        recent = await self.body.command(self.peer, "actions.list", {})
+        self.assertEqual([a["action_key"] for a in recent["actions"]], [str(i) for i in range(38, 70)])
+        self.assertIs(self.body.actions["69"], self.body.active)
+        self.body.finish("succeeded", "completed")
+        replay = await self.body.command(self.peer, "action.submit", first)
+        self.assertEqual(replay, dict(action_key="0", state="succeeded"))
+        self.assertIsNone(self.body.active)
+        with self.assertRaisesRegex(Refusal, "action_key_reused"):
+            await self.body.command(self.peer, "action.submit", dict(first, capability_id="handshake"))
+        self.body.disarm()
+        self.body.arm()
+        lease = await self.body.command(self.peer, "lease.acquire", {})
+        with self.assertRaisesRegex(Refusal, "action_key_reused"):
+            await self.body.command(self.peer, "action.submit", dict(first, epoch=lease["epoch"]))
+        self.assertFalse(self.op.calls)
+
     async def test_playback_refusal_after_switch_withdraws_without_replaying(self):
         self.walk()
         self.op.registered = True
@@ -243,6 +411,9 @@ class Session(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(self.body.active)
         self.op.status["velocity"]["vx"] = 0
         await self.body.poll()
+        self.assertIsNotNone(self.body.active)
+        await asyncio.sleep(0.51)
+        await self.body.poll()
         self.assertIsNone(self.body.active)
         self.assertEqual(self.body.actions["wave-1"]["state"], "canceled")
         self.assertTrue(self.body.state()["stopped"])
@@ -302,6 +473,9 @@ class Session(unittest.IsolatedAsyncioTestCase):
         self.op.status["request"]["phase"] = "completed"
         await self.body.poll()
         self.op.status["owner"] = ""
+        await self.body.poll()
+        self.assertFalse(self.body.state()["stopped"])
+        await asyncio.sleep(0.51)
         await self.body.poll()
         self.assertFalse(self.body.authorized)
         self.assertEqual(self.body.actions["wave-1"]["state"], "canceled")
@@ -385,7 +559,10 @@ class Session(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(self.body.active)
 
     async def test_latched_stop_waits_for_service_disarm(self):
-        self.op.registered = True
+        self.op.monitoring = self.op.registered = True
+        self.quiet_frame(1)
+        self.op.quiet_since -= 0.25
+        self.quiet_frame(2)
         access = dict(source="none", grant=1)
         self.op.status.update(automation=access)
         await self.body.poll()
@@ -401,13 +578,23 @@ class Session(unittest.IsolatedAsyncioTestCase):
             self.op.ack("BLEND_OUT")
 
         self.op.request = disarm
-        self.body.latch_stop("stop")
+        receipt = asyncio.create_task(self.body.command(object(), "stop", {}))
+        await asyncio.sleep(0)
         await self.body.poll()
         await self.body.poll()
         self.assertFalse(self.body.idle.is_set())
         access.update(returning=False)
         self.op.status["interaction"]["phase"] = "FINISHED"
         await self.body.poll()
+        self.quiet_frame(2)
+        await self.body.poll()
+        self.assertFalse(self.body.idle.is_set())
+        self.assertFalse(receipt.done())
+        self.quiet_frame(3)
+        self.op.quiet_since -= 0.25
+        self.quiet_frame(4)
+        await self.body.poll()
+        self.assertTrue((await receipt)["stopped"])
         self.assertTrue(self.body.idle.is_set())
         self.assertTrue(self.body.state()["stopped"])
         self.assertTrue(self.body.latch)

@@ -5,6 +5,7 @@
 import asyncio
 import logging
 import secrets
+import sqlite3
 import time
 from datetime import datetime, timezone
 
@@ -12,6 +13,8 @@ from .catalog import ACTIONS, descriptor
 from .operator import MotionNotReady, Rejected
 
 TTL = 2.0
+POLICY_BLEND_S = 0.5
+ACTION_HISTORY = 32
 
 
 def now():
@@ -37,6 +40,7 @@ class Body:
         self.record = record
         self.authorized = authorized
         self.actions = {}
+        self.retired = None
         self.active = None
         self.idle = asyncio.Event()
         self.idle.set()
@@ -59,7 +63,7 @@ class Body:
         return {name for name in ACTIONS if self.key(name)}
 
     def can_start(self):
-        return (self.op.idle and self.op.settled and not self.op.status["owner"]
+        return (self.halted and self.op.idle and self.op.settled and not self.op.status["owner"]
                 and self.op.status["policy"] == self.policy)
 
     def arm(self):
@@ -158,6 +162,24 @@ class Body:
         if self.holder is not None and time.monotonic() >= self.deadline:
             self.disconnect(self.holder)
 
+    def _retire_oldest(self):
+        # No action is running here. Keep exact boot-wide idempotency without
+        # retaining every result and sensor sample in the resident process.
+        if self.retired is None:
+            db = sqlite3.connect("", isolation_level=None)  # Private, temporary, deleted on close.
+            db.execute("PRAGMA cache_size = -128")
+            db.execute("CREATE TABLE retired (key TEXT PRIMARY KEY, epoch, capability, state) WITHOUT ROWID")
+            self.retired = db
+        key = next(iter(self.actions))
+        a = self.actions[key]
+        values = (key, a["epoch"], a["capability_id"], a["state"])
+        self.retired.execute("INSERT INTO retired VALUES (?, ?, ?, ?)", values)
+        del self.actions[key]
+
+    def close(self):
+        if self.retired is not None:
+            self.retired.close()
+
     async def command(self, peer, op, args):
         self.expire()
         if op == "status":
@@ -175,7 +197,7 @@ class Body:
             persisted = self.record is None or await self.record.confirmed()
             return dict(latched=True, persisted=persisted, stopped=stopped, epoch=self.epoch, failures=failures)
         if op == "actions.list":
-            return dict(actions=list(self.actions.values())[-32:])
+            return dict(actions=list(self.actions.values()))
         if op == "action.get":
             record = self.actions.get(args.get("action_key"))
             if not record:
@@ -208,6 +230,15 @@ class Body:
         if not isinstance(key, str) or not 0 < len(key) <= 128:
             raise Refusal("bad_request")
         record = self.actions.get(key)
+        if record is None and self.retired is not None:
+            try:
+                query = "SELECT epoch, capability, state FROM retired WHERE key = ?"
+                row = self.retired.execute(query, (key,)).fetchone()
+            except sqlite3.Error as error:
+                raise Refusal("blocked") from error
+            if row:
+                # All accepted G1 actions have empty arguments.
+                record = dict(epoch=row[0], capability_id=row[1], state=row[2], args={})
         if op == "action.cancel":
             if not record:
                 raise Refusal("not_found")
@@ -228,6 +259,11 @@ class Body:
                 raise Refusal("blocked")
             if name in self.disabled or not self.available(name):
                 raise Refusal("unavailable")
+            if len(self.actions) >= ACTION_HISTORY:
+                try:
+                    self._retire_oldest()
+                except sqlite3.Error as error:
+                    raise Refusal("blocked") from error
             record = dict(
                 action_key=key,
                 capability_id=name,
@@ -247,6 +283,7 @@ class Body:
             self.request_id = None
             self.cancel_sent = False
             self.returned_at = None
+            self.handover = None
             self.motion_id = None
             self.origin = self.policy
             self.switch_to = None
@@ -312,6 +349,19 @@ class Body:
         async with self.control_lock:
             await self._poll()
 
+    def _handover_stopped(self):
+        # The service may have observed quiet frames before the controller finished.
+        # Start our own window on the first terminal snapshot, including after --stop.
+        if not self.op.returned:
+            self.handover = None
+            return False
+        s = self.op.status
+        marker = (s["policy"], s["interaction"]["sequence"])
+        if self.handover is None or self.handover[0] != marker:
+            self.handover = (marker, time.monotonic())
+            self.op.quiet_since = None
+        return self.op.settled and (not self.switch_to or time.monotonic() - self.handover[1] >= POLICY_BLEND_S)
+
     async def _poll(self):
         """Serialize HMI writes, while the independent stop connection can revoke at any await."""
         try:
@@ -328,7 +378,7 @@ class Body:
         if new_grant:
             self.disarm()
             self.grant = grant
-        if not self.active and self.op.stopped:
+        if not self.active and not self.halted and self._handover_stopped():
             self.halted = True
         matching_switch = (
             self.active and self.switch_to and s["owns_control"] and self.authorized
@@ -341,16 +391,19 @@ class Body:
         unexpected = s["policy"] != self.policy and not (matching_switch and self.op.in_prerequisite)
         if self.manual or unexpected or self.op.issue() or (self.op.registered and not grant):
             self.disarm()
-            if self.active and not s["owns_control"]:
-                # The service owns cancellation after takeover. Do not send a second
-                # cancel or declare a failed stop while the controller blends out.
-                settled = self.op.stopped
-                if self.op.registered and not settled and time.monotonic() < self.cancel_deadline:
-                    self.changed()
-                    return
-                self.finish("canceled", self.cancel_code or "ownership_lost", settled)
-            if not self.active:
-                self.policy = s["policy"]
+        if (self.active and not s["owns_control"]
+                and (not self.authorized or (self.switch_to and self.cancel_sent))):
+            # After takeover or withdrawal the service owns recovery. Never send
+            # another cancel or assume it has finished just because we lost control.
+            settled = self._handover_stopped()
+            if not settled and time.monotonic() < self.cancel_deadline:
+                self.changed()
+                return
+            if not settled:
+                self.disarm()
+            self.finish("failed" if self.cancel_code == "timeout" else "canceled", self.cancel_code, settled)
+        if not self.active:
+            self.policy = s["policy"]
         if grant and not self.authorized:
             if new_grant and not self.latch and not self.active and self.halted and self.can_start():
                 self.arm()
@@ -410,17 +463,20 @@ class Body:
             return
         await self.op.refresh()
         self.expire()
+        s = self.op.status
+        if not s["owns_control"] or (self.op.registered and (not self.grant or s["automation"]["grant"] != self.grant)):
+            self.disarm()
         if (
             not self.authorized
             or not self.op.idle
             or not self.op.settled
-            or not self.op.status["owns_control"]
-            or self.op.status["policy"] != self.policy
+            or s["policy"] != self.policy
             or not self.available(name)
             or self.cancel_code
         ):
-            await self.op.request("release")
-            self.finish("canceled" if self.cancel_code else "failed", self.cancel_code or "blocked")
+            if s["owns_control"]:
+                await self.op.request("release")
+            self.finish("canceled" if self.cancel_code else "failed", self.cancel_code or "blocked", self.op.stopped)
             return
         self.last_renew = time.monotonic()
         target = self.action_policy(name)
@@ -445,14 +501,22 @@ class Body:
         req = s["request"]
         if not s["owns_control"]:
             raise Rejected("切换期间语音控制权失效")
-        if self.cancel_code or time.monotonic() - self.started > descriptor(name)["max_duration_s"]:
-            self.cancel(self.cancel_code or "timeout")
-            await self.op.request("release")
-            self.finish("failed" if self.cancel_code == "timeout" else "canceled", self.cancel_code, halted=False)
+        if time.monotonic() - self.started > descriptor(name)["max_duration_s"]:
+            self.cancel("timeout")
+        if self.cancel_code and time.monotonic() >= self.cancel_deadline:
+            self.disarm()
+            await self.op.request("voice_disarm" if self.op.registered else "release")
+            self.finish("failed", "cancel_timeout", halted=False)
             return
         if (req["operation"] != "policy" or req["sequence"] != self.request_id
                 or req["phase"] not in ("accepted", "completed")):
             raise Rejected("语音策略切换未确认")
+        if self.cancel_code and req["phase"] == "accepted":
+            # Clear the pending policy request immediately. The next status tells
+            # us whether the service also withdrew the voice grant.
+            await self.op.request("release")
+            self.cancel_sent = True
+            return
         if req["phase"] == "completed":
             if s["policy"] != self.switch_to:
                 raise Rejected("切换回执与实际策略不符")
@@ -460,9 +524,9 @@ class Body:
                 self.switched_at = time.monotonic()
                 self.op.quiet_since = None
             # The controller acknowledges installation before the G1's 0.5 s blend ends.
-            if time.monotonic() - self.switched_at >= 0.5 and self.op.idle and self.op.settled:
+            if time.monotonic() - self.switched_at >= POLICY_BLEND_S and self.op.idle and self.op.settled:
                 self.switch_to = None
-                if self.policy == self.origin:
+                if self.cancel_code or self.policy == self.origin:
                     await self._release()
                 elif self.key(name) in self.op.actions():
                     await self._play(name)

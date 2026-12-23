@@ -188,9 +188,13 @@ class Operator:
         return self._idle(require_voice_policy=True)
 
     @property
-    def stopped(self):
+    def returned(self):
         # Manual takeover can leave the robot on a policy with no voice actions.
-        return self._idle(require_voice_policy=False) and self.settled
+        return self._idle(require_voice_policy=False)
+
+    @property
+    def stopped(self):
+        return self.returned and self.settled
 
     def actions(self, name=None):
         for policy in self.catalog["policies"]:
