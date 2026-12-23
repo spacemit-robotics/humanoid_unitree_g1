@@ -89,7 +89,7 @@ python3 -B application/native/humanoid_unitree_g1/tests/policies/test_runtime.py
 python3 -B application/native/humanoid_unitree_g1/tests/policies/test_mobile_manipulation.py chunks.npz
 ```
 
-`--scene` 选择 `stairs`、`office`、`parkour`、`dex3`、`office-manipulation` 或 `kitchen`。
+`--scene` 选择 `stairs`、`office`、`parkour`、`dex3` 或 `kitchen`。
 不指定时使用机型配置的场景。移动操作办公室和厨房
 需先按[移动操作说明](../../docs/vision_task.md)下载。其他已安装任务可用
 `--scene lml=ithor_bedroom_open_laptop_329` 等场景参数，任务指令与动作回放需另行匹配。
@@ -99,7 +99,7 @@ python3 -B application/native/humanoid_unitree_g1/tests/policies/test_mobile_man
 `planner:gr00t` 只进入待命，`planner:gr00t:KEY` 发送预设或原始文本，末尾保留空参数
 `planner:gr00t:` 停止当前指令，`planner_stop` 退出规划器。`test_mobile_manipulation.py` 默认在厨房中验证
 切入 SONIC v1.1、挥手、长时间待命、发令、换令、停止、继续、退出、摇杆后退、再次进入和切回站立。
-它检查仿真时间、位置、两次换手和四条指令的动作段。建议使用至少 30 段能保持站立的
+它检查连续时间、行走后的位置、两次进出的执行器数和机体质量，以及四条指令的动作段。建议使用至少 30 段能保持站立的
 SONIC v1.1 动作，每段 64 帧，包含两只手的目标。回放只验证控制链路。
 
 在安装场景包后，可用以下两条命令验证两层办公室。第一条需要 Python MuJoCo 3.4 和 NumPy，
@@ -107,7 +107,7 @@ SONIC v1.1 动作，每段 64 帧，包含两只手的目标。回放只验证�
 
 ```bash
 python3 -B application/native/humanoid_unitree_g1/tests/policies/test_office_scene.py
-python3 -B application/native/humanoid_unitree_g1/tests/policies/test_mobile_manipulation.py --scene office-manipulation standing_hands.npz
+python3 -B application/native/humanoid_unitree_g1/tests/policies/test_mobile_manipulation.py --scene office standing_hands.npz
 ```
 
 回放文件里的动作段用完后大脑进程退出，规划器随后因等不到新的一段进入失败状态并回到待命，

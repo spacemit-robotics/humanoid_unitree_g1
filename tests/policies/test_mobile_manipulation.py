@@ -5,6 +5,7 @@
 
 import argparse
 import csv
+import re
 from itertools import groupby
 from pathlib import Path
 
@@ -23,9 +24,24 @@ def check_hands(control):
     targets = [key for key in hands[0] if key.endswith(".target_position")]
     if len(targets) != 14:
         raise RuntimeError("Expected 14 Dex3 targets")
-    counts = (sum(bool(row[key]) for key in targets) for row in hands)
-    if [count for count, _ in groupby(counts)] != [0, 14, 0, 14, 0]:
-        raise RuntimeError("Hands must only attach on entry and detach on exit")
+    driver = next(control.parent.glob("g1_launch*/driver.log")).read_text(encoding="utf-8")
+    events = re.findall(r"\[MuJoCo\] tool (attached|detached) nu=(\d+) robot_mass=([\d.]+) t=([\d.]+)", driver)
+    expected = [("detached", 29)] + [("attached", 43), ("detached", 29)] * 2
+    if [(state, int(nu)) for state, nu, _, _ in events] != expected:
+        raise RuntimeError(f"Expected two physical tool exchanges, got {events}")
+    mass = [float(event[2]) for event in events]
+    if not (mass[0] == mass[2] == mass[4] < mass[1] == mass[3]):
+        raise RuntimeError(f"Unexpected robot mass during tool exchange: {mass}")
+    times = [float(event[3]) for event in events]
+    if any(a >= b for a, b in zip(times, times[1:])):
+        raise RuntimeError(f"Non-monotonic tool events: {times}")
+    # The bare model has no auxiliary feedback, so it produces no hand rows.
+    samples = [float(row["device_time_s"]) for row in hands]
+    for start, end in ((times[1], times[2]), (times[3], times[4])):
+        if not any(start <= t <= end and all(row[key] for key in targets) for t, row in zip(samples, hands)):
+            raise RuntimeError("Missing Dex3 targets while attached")
+    if any(t < times[1] or times[2] < t < times[3] or t > times[4] for t in samples):
+        raise RuntimeError("Unexpected Dex3 feedback from the bare model")
     chunks = rows(control / "control_latent_stream.csv")
     commands = [key for key, _ in groupby(chunks, key=lambda row: row["instruction_sequence"])]
     if len(commands) != 4 or len(set(commands)) != 4:
@@ -37,7 +53,7 @@ def main():
     """Use the same operation requests as the web controls."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("replay", type=Path)
-    parser.add_argument("--scene", choices=("kitchen", "office-manipulation"), default="kitchen")
+    parser.add_argument("--scene", choices=("kitchen", "office"), default="kitchen")
     args = parser.parse_args()
     steps = [
         "sonic_v1_1", "idle", "action:wave_chest", "finished",

@@ -39,8 +39,8 @@ bash application/native/humanoid_unitree_g1/scripts/download_scenes_g1.sh locoma
 
 | 选项 | 场景文件 | 内容 |
 | --- | --- | --- |
-| `--dex3` | `resources/xml/scene_dex3.xml` | 平地；G1 带 Dex3-1 灵巧手和头部相机 |
-| `--office-manipulation` | `resources/xml/scene_office_manipulation.xml` | 两层办公室，带 Dex3-1、头部相机、可开合家具和桌面物体 |
+| `--dex3` | `resources/xml/scene_dex3.xml` | 平地，支持动态换手和头部相机 |
+| `Tab` 选择办公室或 `--office` | `resources/xml/scene_office_manipulation.xml` | 两层办公室，带 Dex3-1、头部相机、可开合家具和桌面物体 |
 | `--kitchen` | `resources/xml/scene_lml_ithor_kitchen_open_fridge_13.xml` | 厨房，任务为打开面前的冰箱门；机器人同上 |
 
 其它任务按 `resources/scenes/locomanilab/manifest.json` 的 `xml` 文件名去掉 `scene_lml_` 和 `.xml`
@@ -48,9 +48,10 @@ bash application/native/humanoid_unitree_g1/scripts/download_scenes_g1.sh locoma
 指令应与当前环境匹配，网页不会根据指令自动换场景。清单中 `success_check` 为空的场景没有 SDK 自动成功判定。
 Holodeck 117 省略了两幅仅限非商业使用的挂画，素材来源与授权见包内 `scenes/locomanilab/NOTICE.txt`。
 
-启动时选择带手的场景。普通场景的 `Tab` 菜单要求模型结构和仿真步长兼容。移动操作办公室有
-14 个额外执行器、家具关节和自由物体，使用 2 ms 步长，`run_g1.sh` 在此场景下关闭普通场景菜单。
-按 `Backspace` 会重置当前场景和物品。
+装好场景包后，默认平地可以用 `Tab` 热切换到两层移动操作办公室。两者都用 1 ms 步长。
+选择机器人能在两个场景中站稳的公共地面，避免站在墙体、家具和楼板边缘。场景加载期间原仿真继续，
+若支撑面或机器人接触不兼容，仿真会保留原场景。退出移动操作并卸下灵巧手后可再切场景。
+更换地图会初始化目标场景里的家具和物品。按 `Backspace` 会重置整场仿真。
 
 带手的机器人模型是 `resources/xml/g1_29dof_dex3_rev_1_0.xml`：身体 29 个关节与
 `g1_29dof_rev_1_0.xml` 相同，14 个手指关节在 `g1.yaml` 的 `robot_base.auxiliary_joints`
@@ -58,19 +59,22 @@ Holodeck 117 省略了两幅仅限非商业使用的挂画，素材来源与授�
 middle_0、middle_1）。场景里没有手指执行器时这组配置不起作用。头部相机 `head_camera`
 固定在躯干上，经 `simulation.mujoco.cameras` 发布为相机流 `ego_view`（320×240，20 fps）。
 
-选择上述场景时预载两组手部几何。平时显示假手，进入移动操作时切换到灵巧手，退出时手指先回到
-默认位置，再恢复假手。切换同步更新碰撞、窗口和相机画面，保留关节、执行器和惯量。默认平地模型
-缺少灵巧手，进入时会提示选择带灵巧手的场景。在仿真启动时就选好环境即可。
+仿真加载场景时准备普通和带手两种物理模型，运行时只步进其中一个。平时使用原版假手和 29 个身体执行器。
+进入移动操作时需站稳并留出双手空间，仿真切换到 43 个执行器，收到手指反馈后进入待命。
+停止指令或改发新指令都保留 Dex3。退出时手指先回位，仍碰着物体时等待分离，再恢复原版质量、惯量和假手。
+换手保留基座、身体关节、家具和物品的位姿、速度及仿真时间。默认平地本身没有灵巧手，可先切到办公室。
 
 ### 在两层办公室连续操作
 
-首次下载后，从 SDK 根目录运行以下命令。指令执行还需启动下文的大脑进程。
+首次下载后，从 SDK 根目录启动普通仿真。指令执行还需启动下文的大脑进程。
 
 ```bash
-output/staging/bin/run_g1.sh --sim --office-manipulation --no-tui
+output/staging/bin/run_g1.sh --sim --no-tui
 ```
 
-出生点为一楼原点，面朝 +X。正前方是三跑楼梯，左转面向茶水区，右转面向操作桌。
+在 MuJoCo 窗口按 `Tab`，用方向键选择 `scene_office_manipulation.xml` 并按回车，等左上角显示
+`Active`。热切换保留当前位置、朝向和运控。也可在启动时加 `--office`，出生点为一楼原点，面朝 +X。
+正前方是三跑楼梯，左转面向茶水区，右转面向操作桌。
 可先用遥控走近目标，停稳后在 SONIC v1.1 下进入移动操作。完成一项后退出，遥控走到下一处，
 再次进入。换手和换令保留物体状态。上楼方向依次为 +X、−Y、−X，二楼地面高 4.62 m。
 
@@ -82,7 +86,7 @@ output/staging/bin/run_g1.sh --sim --office-manipulation --no-tui
 | 二楼北侧，面向 +Y | x=−0.5 是四层抽屉柜，可练习低位操作 | `open the lower drawer` |
 
 坐标单位为米，表中给出物体位置。示例指令供在线推理使用，回放只按录制的动作执行。
-组合场景不自动导航、传送或计算任务成功率。原 `--office` 保留普通 G1 和原有场景菜单，无需场景包。
+组合场景不自动导航、传送或计算任务成功率。未安装场景包时，菜单和 `--office` 均使用普通办公室。
 
 启动时，`scripts/prepare_office_scene.py` 以 `scene_office.xml` 为基础生成本地 MJCF，
 复用原有楼板、楼梯、扶手和四张桌子。脚本从已安装的 LocoManiLab v1.0 场景中提取选中物体、

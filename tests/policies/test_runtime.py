@@ -121,7 +121,7 @@ def main(argv=None):
     config["robot_base"]["robot_dir"] = str(machine)
     config["driver"]["backend"] = "mujoco"
     config["simulation"]["mujoco"]["viewer"] = args.viewer
-    scenes = ("stairs", "office", "office-manipulation", "parkour", "dex3", "kitchen")
+    scenes = ("stairs", "office", "parkour", "dex3", "kitchen")
     scene_option = args.scene and (args.scene in scenes or args.scene.startswith("lml="))
     if args.scene and not scene_option:
         if (Path(args.scene).name != args.scene or not args.scene.endswith(".xml")

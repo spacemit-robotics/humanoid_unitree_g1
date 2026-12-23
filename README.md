@@ -77,18 +77,19 @@ PC 额外安装 `libzmq3-dev libegl1-mesa-dev`。
 ## 连续移动操作仿真
 
 大脑进程 `vla_runtime`（GR00T N1.7）根据头部相机图像和任务指令，给“SONIC v1.1 运控”提供
-动作隐变量和 Dex3-1 手指目标。`--dex3` 选择带灵巧手和头部相机的平地场景，`--kitchen`
-选择单独的厨房。用 `--office-manipulation` 在原两层办公室的三跑楼梯、茶水间和工位间连续移动操作。
-移动操作办公室通过启动参数选择，场景内可以连续换令。PC 上可用已录制的动作段回放。
+动作隐变量和 Dex3-1 手指目标。PC 上可以回放录制的动作段。安装场景包后，正常启动仿真，
+在 MuJoCo 窗口按 `Tab`，选中 `scene_office_manipulation.xml` 后按回车。也可用 `--office`
+直接进入同一座两层办公室。未安装场景包时，办公室保留原有楼梯和工位。
 
 ```bash
 output/staging/bin/download_scenes_g1.sh locomanilab         # 首次下载场景包
-output/staging/bin/run_g1.sh --sim --office-manipulation --no-tui  # 终端 1
+output/staging/bin/run_g1.sh --sim --no-tui                          # 终端 1
 output/staging/bin/run_vla_g1.sh --replay chunks.npz          # 终端 2
 ```
 
-网页接管后切到 SONIC v1.1，点“进入移动操作”，再点预设或发文字指令。可直接换指令，停止后可以
-继续。退出后恢复普通遥控和假手。操作全程沿用同一场景，详细步骤见[移动操作说明](docs/vision_task.md)。
+网页接管后切到 SONIC v1.1，停稳再点“进入移动操作”。此时装上 Dex3，随后可点预设或发文字指令。
+停止和换令都会保留灵巧手。退出模式后恢复普通遥控和假手，物体状态不变。
+单独的平地和厨房入口及操作步骤见[移动操作说明](docs/vision_task.md)。
 
 在线推理时在 K3 上放置配套的 `model.gguf` 和 `mmproj.gguf`，运行 `run_vla_g1.sh` 时省略
 `--replay chunks.npz`。
@@ -163,7 +164,7 @@ BFM-Zero 在 K3 默认使用双核 INT8，需支持 RowDot 的[算子库](docs/b
 run_g1.sh --sim
 ```
 
-默认启动三个核心进程和 TUI；只启动核心进程加 `--no-tui`。用 `--stairs` 选择 16 cm 直梯，或用 `--office` 选择两层办公室；`--office-manipulation`、`--dex3` 和 `--kitchen` 见[移动操作说明](docs/vision_task.md)。办公室从一层起步，楼梯分 13、6、9 级，两次平台均右转；每级高 16.5 cm、进深 26 cm、宽 1.1 m。场景选项不改变所选运控策略。
+默认启动三个核心进程和 TUI；只启动核心进程加 `--no-tui`。用 `--stairs` 选择 16 cm 直梯，或用 `--office` 选择两层办公室；`--dex3` 和 `--kitchen` 见[移动操作说明](docs/vision_task.md)。办公室从一层起步，楼梯分 13、6、9 级，两次平台均右转；每级高 16.5 cm、进深 26 cm、宽 1.1 m。场景选项不改变所选运控策略。
 
 在普通场景的 MuJoCo 窗口按 `Tab` 打开场景列表，用上下键选择、回车切换，`Esc` 取消。热切换保留当前姿态、速度和运控；请在两个场景共有的地面切换。按 `Backspace` 会在当前场景出生点重新启动整套本地仿真，回到 `POWER_OFF`。
 仿真网页入口为 `http://127.0.0.1:8766/`，可与 TUI、手柄同时查看，控制权仍为单一持有者；手机连接方式见 [手机遥控](docs/phone_teleop.md)。

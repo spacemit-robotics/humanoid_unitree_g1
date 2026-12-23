@@ -7,6 +7,9 @@
   (thumb_0, thumb_1, thumb_2, index_0, index_1, middle_0, middle_1).
 -->
 <mujoco model="g1_29dof_dex3_rev_1_0">
+  <custom>
+    <text name="detachable_tool" data="g1_29dof_dex3_rev_1_0.xml g1_29dof_rev_1_0.xml"/>
+  </custom>
   <compiler angle="radian" meshdir="../meshes"/>
 
   <statistic meansize="0.144785" extent="1.23314" center="0.025392 2.0634e-05 -0.245975"/>
