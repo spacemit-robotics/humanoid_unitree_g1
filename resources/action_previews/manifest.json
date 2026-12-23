@@ -1,0 +1,271 @@
+{
+  "actions": {
+    "bfm_zero.dance1_subject2_1150": {
+      "bytes": 45058,
+      "sha256": "4642847f09750564f1b1d834a01fc0a0a56feb2aff6b939e8293cbae2ef7c9d9",
+      "source": "trace"
+    },
+    "bfm_zero.dance1_subject2_2877": {
+      "bytes": 40311,
+      "sha256": "f3044d8abc5e604cc8365b4679c93daa2a35f2e34ba595c603ce936c20b1613c",
+      "source": "trace"
+    },
+    "bfm_zero.dance1_subject3_4024": {
+      "bytes": 39046,
+      "sha256": "98efc1bda3a14754f604317f3632049be23ab7db8ec0de193fc8d707f12047e9",
+      "source": "trace"
+    },
+    "bfm_zero.dance1_subject3_4700": {
+      "bytes": 48554,
+      "sha256": "0457dc7b973a07b7ee645d2c3185498749ac56c64c510573a0af887efba098da",
+      "source": "trace"
+    },
+    "bfm_zero.dance1_subject3_505": {
+      "bytes": 39693,
+      "sha256": "55f43834afef98e8139c537eaa669db9b0203acf6b9a3f14b7cbba7ecdb0ba0c",
+      "source": "trace"
+    },
+    "bfm_zero.dance2_subject4_700": {
+      "bytes": 45544,
+      "sha256": "17ed91661cb5b30235e4ab0063d8593bbcb13814d290444fdfa8ad260b187af2",
+      "source": "trace"
+    },
+    "bfm_zero.fight1_subject3_10229": {
+      "bytes": 57110,
+      "sha256": "df0f979e48336cafa101b66c3b73688d4adc34abe654e51c9a4fc2ba632b7134",
+      "source": "trace"
+    },
+    "bfm_zero.fight1_subject3_11981": {
+      "bytes": 46841,
+      "sha256": "f8ca95ea90e85ecda511ea5d06876afab5582deb3edd57ec5979be8013fcf5c7",
+      "source": "trace"
+    },
+    "bfm_zero.reward_move-ego-low0p6-0-0p7_0": {
+      "bytes": 109955,
+      "sha256": "0cc354740ac7c5a5c3beb802ba669c101cd0e834b0cc39e1b0065496c12245ee",
+      "source": "trace"
+    },
+    "bfm_zero.stand_goal": {
+      "bytes": 38543,
+      "sha256": "35e36959c5f82d0795a6b07884808055c31bde6fd74125d21e52c10711984c36",
+      "source": "trace"
+    },
+    "bfm_zero.walk2_subject1_2588": {
+      "bytes": 41726,
+      "sha256": "4a5da999948948a783fa4c050161422f4f26d51362ac146390eb3b4b72870d95",
+      "source": "trace"
+    },
+    "sonic.blow_kiss": {
+      "bytes": 38652,
+      "sha256": "36255de217029ed16eda7e6754faebf0c5a5a8992c285d1bb479950607568efa",
+      "source": "reference"
+    },
+    "sonic.charleston_2": {
+      "bytes": 314258,
+      "sha256": "019842ab0133f488e7ee8120aa663e4248871cff8908e09c6da0055f5f2b6c2e",
+      "source": "reference"
+    },
+    "sonic.clap_short": {
+      "bytes": 43206,
+      "sha256": "0f511dd8c0f333cb0e9b55d518a6ae5734d55b8da495dead33aa62236843bb14",
+      "source": "reference"
+    },
+    "sonic.disco_finger_hips": {
+      "bytes": 108552,
+      "sha256": "0b46cc0187749d2948a37cbe4ce7b1c7075a8659ff24a4686c2f0de61703de94",
+      "source": "reference"
+    },
+    "sonic.greeting_sequence": {
+      "bytes": 79965,
+      "sha256": "4d47e334bade04d3586191474a307a46d8fb5356866beb893d824ff80430cf42",
+      "source": "reference"
+    },
+    "sonic.handshake": {
+      "bytes": 34228,
+      "sha256": "8352c64290e9bdc25455c31bf35fd1f4e16f23e200edc78583259055bf828f14",
+      "source": "reference"
+    },
+    "sonic.macarena": {
+      "bytes": 379380,
+      "sha256": "ab634c17e98e047909219a07ff06533329d9b1da8ad55994e7185dd870ccf891",
+      "source": "reference"
+    },
+    "sonic.retro_twist_step": {
+      "bytes": 112748,
+      "sha256": "6b1046b1861f991a7f6324892dd1b533ea0d3ed3026a56c30938c79f21b58707",
+      "source": "reference"
+    },
+    "sonic.rhythm_1": {
+      "bytes": 372469,
+      "sha256": "7a9403479b2462cac04c3cdead7b52f3a4141078ccbddaf352a52488a16b3655",
+      "source": "reference"
+    },
+    "sonic.rhythm_2": {
+      "bytes": 298778,
+      "sha256": "0cd0a5e6adcf506a7bd03bc08f84e86320a3e9df7f9cf9b5929ec88dfeb71d94",
+      "source": "reference"
+    },
+    "sonic.rhythm_3": {
+      "bytes": 258015,
+      "sha256": "605557549b0a90a24cabcde8b74dd19be41d5e7cc07418cc89a4da1cf84df9e6",
+      "source": "reference"
+    },
+    "sonic.rhythm_4": {
+      "bytes": 375599,
+      "sha256": "aca56ad431d72b9a897359440a654487ddf96bd3e913aa6aa528e4a82327b031",
+      "source": "reference"
+    },
+    "sonic.sakura_sway": {
+      "bytes": 191615,
+      "sha256": "3035db2c6055713434fff3541d154ad6bef00e0cf172c96e4eec27b81fdf87ca",
+      "source": "reference"
+    },
+    "sonic.slow_walk": {
+      "bytes": 64742,
+      "sha256": "97c250bbba914af8e812e6db08db67e394858aa101e1dae27f3b04a86128a7ab",
+      "source": "reference"
+    },
+    "sonic.standing": {
+      "bytes": 15271,
+      "sha256": "356c9a0e3535e329c6999edd90fa5e7d01ea90272db580c96d9f8e575f7f207b",
+      "source": "reference"
+    },
+    "sonic.street": {
+      "bytes": 315294,
+      "sha256": "e59013f568319c171bb8749f0733bc239de22b93fded0be0d7f6dd912c45630a",
+      "source": "reference"
+    },
+    "sonic.twist": {
+      "bytes": 424775,
+      "sha256": "474b7ad44d6aa89fa683ef2c4667dc2df0fa5404d80c7b44b182ef4d090dea00",
+      "source": "reference"
+    },
+    "sonic.walk": {
+      "bytes": 189866,
+      "sha256": "0b7c99e95757ad0c8cfcf84a0d5edf4da5a1c6e6cb6f151656d692a41a31c8e8",
+      "source": "reference"
+    },
+    "sonic.wave_chest": {
+      "bytes": 42683,
+      "sha256": "32566ad075be3ad9d2155acfb99a67219159edd92f9fa7e197102096a07638c6",
+      "source": "reference"
+    },
+    "sonic.wave_high": {
+      "bytes": 48713,
+      "sha256": "05db976df60a9baca6071970030509ee2a16d703d4c6d9286b9a92f52e7ee7e6",
+      "source": "reference"
+    },
+    "supermimic_mode.sm_blow_kiss": {
+      "bytes": 38652,
+      "sha256": "36255de217029ed16eda7e6754faebf0c5a5a8992c285d1bb479950607568efa",
+      "source": "reference"
+    },
+    "supermimic_mode.sm_charleston_2": {
+      "bytes": 314258,
+      "sha256": "019842ab0133f488e7ee8120aa663e4248871cff8908e09c6da0055f5f2b6c2e",
+      "source": "reference"
+    },
+    "supermimic_mode.sm_clap": {
+      "bytes": 151889,
+      "sha256": "793da43a8dcd101d86464f0308d7e8e384f88eabf4141bcd7157b7ccc6d4dac1",
+      "source": "reference"
+    },
+    "supermimic_mode.sm_clap_short": {
+      "bytes": 43206,
+      "sha256": "0f511dd8c0f333cb0e9b55d518a6ae5734d55b8da495dead33aa62236843bb14",
+      "source": "reference"
+    },
+    "supermimic_mode.sm_dance": {
+      "bytes": 126249,
+      "sha256": "0850c7637531098f3bc1b131b1da8084791a26c41d515839397e3ac9bff72f68",
+      "source": "reference"
+    },
+    "supermimic_mode.sm_disco_finger_hips": {
+      "bytes": 108552,
+      "sha256": "0b46cc0187749d2948a37cbe4ce7b1c7075a8659ff24a4686c2f0de61703de94",
+      "source": "reference"
+    },
+    "supermimic_mode.sm_greeting_sequence": {
+      "bytes": 79965,
+      "sha256": "4d47e334bade04d3586191474a307a46d8fb5356866beb893d824ff80430cf42",
+      "source": "reference"
+    },
+    "supermimic_mode.sm_handshake": {
+      "bytes": 34228,
+      "sha256": "8352c64290e9bdc25455c31bf35fd1f4e16f23e200edc78583259055bf828f14",
+      "source": "reference"
+    },
+    "supermimic_mode.sm_langzi_tiqiu": {
+      "bytes": 97852,
+      "sha256": "fe4f68dc975ef2ca3cf6c9a9e7513196a8959869bd4fe11fa3297070ea96d03a",
+      "source": "reference"
+    },
+    "supermimic_mode.sm_point": {
+      "bytes": 80290,
+      "sha256": "6af19eab788e78e578618dceaf3394d00280453fdb40d7414271e96f5f4f1ebb",
+      "source": "reference"
+    },
+    "supermimic_mode.sm_retro_twist_step": {
+      "bytes": 112748,
+      "sha256": "6b1046b1861f991a7f6324892dd1b533ea0d3ed3026a56c30938c79f21b58707",
+      "source": "reference"
+    },
+    "supermimic_mode.sm_rhythm_1": {
+      "bytes": 372469,
+      "sha256": "7a9403479b2462cac04c3cdead7b52f3a4141078ccbddaf352a52488a16b3655",
+      "source": "reference"
+    },
+    "supermimic_mode.sm_rhythm_2": {
+      "bytes": 298778,
+      "sha256": "0cd0a5e6adcf506a7bd03bc08f84e86320a3e9df7f9cf9b5929ec88dfeb71d94",
+      "source": "reference"
+    },
+    "supermimic_mode.sm_rhythm_3": {
+      "bytes": 258015,
+      "sha256": "605557549b0a90a24cabcde8b74dd19be41d5e7cc07418cc89a4da1cf84df9e6",
+      "source": "reference"
+    },
+    "supermimic_mode.sm_rhythm_4": {
+      "bytes": 375599,
+      "sha256": "aca56ad431d72b9a897359440a654487ddf96bd3e913aa6aa528e4a82327b031",
+      "source": "reference"
+    },
+    "supermimic_mode.sm_sakura_sway": {
+      "bytes": 191615,
+      "sha256": "3035db2c6055713434fff3541d154ad6bef00e0cf172c96e4eec27b81fdf87ca",
+      "source": "reference"
+    },
+    "supermimic_mode.sm_standby": {
+      "bytes": 15242,
+      "sha256": "d90f46f0259176b57c00cf35aeb36ca3bad18d1956fc4d6fbb1a96ffabd6e958",
+      "source": "reference"
+    },
+    "supermimic_mode.sm_street": {
+      "bytes": 315294,
+      "sha256": "e59013f568319c171bb8749f0733bc239de22b93fded0be0d7f6dd912c45630a",
+      "source": "reference"
+    },
+    "supermimic_mode.sm_twist": {
+      "bytes": 424775,
+      "sha256": "474b7ad44d6aa89fa683ef2c4667dc2df0fa5404d80c7b44b182ef4d090dea00",
+      "source": "reference"
+    },
+    "supermimic_mode.sm_walk": {
+      "bytes": 152958,
+      "sha256": "7396a115da1625aee6f99f11d8af6c9663c30d28265e7a9c012ce8d5e2f557ad",
+      "source": "reference"
+    },
+    "supermimic_mode.sm_wave_chest": {
+      "bytes": 42683,
+      "sha256": "32566ad075be3ad9d2155acfb99a67219159edd92f9fa7e197102096a07638c6",
+      "source": "reference"
+    },
+    "supermimic_mode.sm_wave_high": {
+      "bytes": 48713,
+      "sha256": "05db976df60a9baca6071970030509ee2a16d703d4c6d9286b9a92f52e7ee7e6",
+      "source": "reference"
+    }
+  },
+  "robot": "g1",
+  "version": 1
+}

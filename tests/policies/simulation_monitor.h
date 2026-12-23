@@ -35,7 +35,7 @@ class SimulationMonitor {
         trace_ << "wall_time_s,device_time_s,mode,x,y,z,roll,pitch,yaw,vx,vy,wz,step";
         for (const auto &name : config["robot_base"]["joint_names"])
             trace_ << ',' << name.as<std::string>();
-        trace_ << '\n';
+        trace_ << ",interaction_phase\n";
     }
     ~SimulationMonitor() { if (descriptor_ >= 0) close(descriptor_); }
     SimulationMonitor(const SimulationMonitor &) = delete;
@@ -43,7 +43,7 @@ class SimulationMonitor {
 
     void SetStep(int step) { step_ = step; }
 
-    void Poll(const std::string &mode) {
+    void Poll(const std::string &mode, const std::string &interaction_phase) {
         // Do not use Shm::Read: its shared consumer index belongs to control, not this observer.
         for (int attempt = 0; attempt < 3; ++attempt) {
             std::array<uint32_t, 16> header{}, check{};
@@ -69,7 +69,7 @@ class SimulationMonitor {
             for (double value : sample.rpy) trace_ << ',' << value;
             trace_ << ',' << sample.base_vel[0] << ',' << sample.base_vel[1] << ',' << sample.gyro[2] << ',' << step_;
             for (int j = 0; j < sample.num_dof; ++j) trace_ << ',' << sample.joint_pos[j];
-            trace_ << '\n';
+            trace_ << ',' << interaction_phase << '\n';
             return;
         }
     }

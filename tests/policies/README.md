@@ -82,8 +82,16 @@ python3 -B application/native/humanoid_unitree_g1/tests/policies/test_runtime.py
 并交还参考；回到 SONIC 运控后规划器重新加载。
 
 `velocity:vx,vy,wz,秒数` 持续发送速度，检查实际位移或转角方向，然后归零并观察 3 秒。
-`MOTION` 行给出机器人实际运动；`simulation_state.csv` 记录位置、姿态和速度。
+`MOTION` 行给出机器人实际运动。`simulation_state.csv` 记录位置、姿态、速度和交互阶段。
 LocoMode 在 0.2 m/s 前进指令下可能仅调整平衡姿态，0.3 m/s 可用于检查起步。
+
+录制[动作预览](../../docs/action_previews.md)时，`step` 标识客户端正在执行的命令。
+进入 `finished` 步骤时动作可能仍在播放，也可能已结束。请用 `interaction_phase` 确定播放边界。
+在预览渲染环境中运行以下离线测试，检查短动作、跨步骤播放和不同仿真速度下的裁剪结果。
+
+```bash
+python3 -B application/native/humanoid_unitree_g1/tests/policies/test_preview_trajectory.py
+```
 
 进入舞蹈模式不会自动开始动作。旧 `dance` 的完整播放仍存在仿真失稳，
 不要把模式切入或模型接口测试通过当作这个动作的落地验收。

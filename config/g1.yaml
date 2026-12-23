@@ -81,6 +81,7 @@ whole_body:
 
 # Shared terminal, web, Android and gamepad operator service.
 operator_service:
+  action_preview_root: "resources/action_previews"
   camera_preview:
     port: 8889
     sources:
