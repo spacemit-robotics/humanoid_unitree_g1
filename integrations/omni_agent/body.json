@@ -1,0 +1,12 @@
+{
+  "actions": {
+    "wave": {"title": "挥手", "sonic": "wave_high", "supermimic_mode": "sm_wave_high"},
+    "handshake": {"title": "握手", "sonic": "handshake", "supermimic_mode": "sm_handshake",
+                  "confirm": "对方站稳并同意握手"},
+    "clap": {"title": "鼓掌", "sonic": "clap_short", "supermimic_mode": "sm_clap_short"},
+    "kiss": {"title": "飞吻", "sonic": "blow_kiss", "supermimic_mode": "sm_blow_kiss"},
+    "macarena": {"title": "跳玛卡莲娜舞", "sonic": "macarena", "max_duration_s": 120,
+                 "confirm": "周围有足够的舞蹈空间"}
+  },
+  "disabled": {}
+}

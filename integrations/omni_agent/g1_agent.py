@@ -1,33 +1,53 @@
 #!/usr/bin/env python3
 # Copyright (C) 2026 SpacemiT (Hangzhou) Technology Co. Ltd.
 # SPDX-License-Identifier: Apache-2.0
-"""Foreground G1 voice session. Run only after the operator has handed over a stationary G1."""
+"""G1 voice interaction. Start in listen-only mode or with an explicit local motion permit."""
 
 import argparse
 import asyncio
 import fcntl
 import json
 import os
+import re
 import signal
 import sys
+import tomllib
 from pathlib import Path
 
 import aiohttp
 
 from g1_runtime.body import Body
+from g1_runtime.catalog import PROFILE, exclusions
+from g1_runtime.interlock import StopRecord, take_permit
 from g1_runtime.operator import Rejected, connect
-from g1_runtime.server import Server, operator_stop
+from g1_runtime.server import Server, local_command, local_control, operator_stop
 
 STATE = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
 
 
 def configuration(args):
-    base = Path(__file__).with_name("robot.toml").read_text(encoding="utf-8")
+    base = (getattr(args, "config", None) or PROFILE.with_name("robot.toml")).read_text(encoding="utf-8")
+    site = tomllib.loads(base)
+    if site.get("runtime") or site.get("template"):
+        raise Rejected("本体连接只能使用本次 G1 会话的本地套接字")
+    if "voice" in site.get("plugins", {}):
+        raise Rejected("请通过 --voice-socket 指定控制通道")
+    judge = site.get("plugins", {}).get("judge")
+    if site.get("core", {}).get("fast", {}).get("judge_socket"):
+        raise Rejected("请通过 plugins.judge 配置判断服务")
+    if judge is not None:
+        if judge.get("provider") != "intent" or not judge.get("model_id"):
+            raise Rejected("请指定已登记的 Intent 版本")
+        if args.environment == "real" and judge["model_id"] in ("laya-multilingual-v1", "laya-go2-pilot-q-v1"):
+            raise Rejected("通用或 Go2 判断模型仅供仿真评估，实机请使用 G1 整句口令")
+    if args.planner and "model" in site.get("planner", {}):
+        raise Rejected("慢脑模型只能在配置文件或命令行指定一次")
     # The simulator's remote is a second terminal with --stop. Hardware must
     # explicitly declare a separately tested channel before it can launch.
     source = args.stop_source or "remote"
     base = f'stop_sources = ["{source}"]\n' + base
     if args.text:
+        base = re.sub(r"(?m)^[ \t]*wake_word[ \t]*=.*$", "", base)
         base = 'interaction = "text"\n' + base
     else:
         base += f'\n[plugins.voice]\nprovider = "voicekit"\nsocket = {json.dumps(str(args.voice_socket))}\n'
@@ -39,44 +59,42 @@ def configuration(args):
     return base
 
 
-def take_permit(root):
-    # Consume and sync before listening. Stop or crash needs no filesystem I/O
-    # to stay locked. A missing or damaged permit is never interpreted as consent.
-    permit = root / "unlocked"
-    if not permit.exists() or permit.read_bytes() != b"ready\n":
-        raise Rejected("首次启动、停止或异常退出后，请检查机器人并单独执行 --unlock")
-    permit.unlink()
-    fd = os.open(root, os.O_DIRECTORY)
-    try:
-        os.fsync(fd)
-    finally:
-        os.close(fd)
-
-
 async def run_agent(root, args, operator):
     run = root / "run/omni-agent"
     run.mkdir(parents=True, exist_ok=True)
     cfg = root / "robot.toml"
     cfg.write_text(configuration(args), encoding="utf-8")
-    body = Body(operator, planner=bool(args.planner))
+    site = tomllib.loads(cfg.read_text(encoding="utf-8"))
+    planner = site.get("planner", {}).get("model")
+    judge = site.get("plugins", {}).get("judge")
+    body = Body(operator, planner=bool(planner), disabled=exclusions(args.body),
+                authorized=not args.listen, record=StopRecord(root))
     transport = Server(body)
     server = await asyncio.start_unix_server(transport.serve, path=run / "body.sock")
     children = []
+    admin = None
+    closing = asyncio.Event()
 
     def withdraw():
         # A signal can arrive while acquire or the second status read is in flight.
-        body.authorized = False
-        if body.active:
-            body.cancel("operator_exit")
+        closing.set()
+        body.disarm()
 
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGINT, signal.SIGTERM):
         loop.add_signal_handler(sig, withdraw)
     try:
-        for role in ["core", "planner"] if args.planner else ["core"]:
+        admin = await local_control(run / "operator.sock", body, args.environment)
+        roles = ["core"]
+        if judge:
+            roles.insert(0, "judge")
+        if planner:
+            roles.append("planner")
+        for role in roles:
             env = os.environ.copy()
-            if role == "core":
-                env.pop("LLM_API_KEY", None)
+            if role != "planner":
+                for key in ("LLM_API_KEY", (planner or {}).get("api_key_env", "LLM_API_KEY")):
+                    env.pop(key, None)
             process = await asyncio.create_subprocess_exec(
                 sys.executable,
                 "-m",
@@ -94,20 +112,26 @@ async def run_agent(root, args, operator):
         print(f"G1 {args.environment} / {body.policy} · Ctrl+C 退出语音并交还控制权", flush=True)
         if args.text:
             print(f"另开终端运行 {sys.executable} -m omni_agent --root {root} chat", flush=True)
-        while body.authorized:
+        while not closing.is_set() and not body.latch:
             if any(proc.returncode is not None for proc in children):
                 body.latch_stop("agent_exit")
                 break
             await body.poll()
             await asyncio.sleep(0.05)
-        server.close()
+        admin.close()
         while body.active:
             await body.poll()
             await asyncio.sleep(0.05)
+        server.close()
+        await transport.flush_stops()
+        if body.latch:
+            await body.record.confirmed()
         if body.latch or not body.halted:
             raise Rejected("停止已锁存，请检查后在本机解锁")
     finally:
         server.close()
+        if admin:
+            admin.close()
         transport.close()
         # Drop the operator lease before waiting for any model process to exit.
         await operator.ws.close()
@@ -130,26 +154,40 @@ async def main(args):
         reply = await operator_stop(root / "run/omni-agent/body.sock")
         if not (reply["latched"] and reply["persisted"] and reply["stopped"]):
             raise Rejected(f"未确认停止，请检查运控 · {reply['failures']}")
-        print("语音动作已停止并锁存，运控仍在 RL")
+        print("语音动作已停止并锁存")
+        return
+    control = root / "run/omni-agent/operator.sock"
+    if args.status or args.disarm:
+        info = await local_command(control, "status" if args.status else "disarm")
+        print(json.dumps(info, ensure_ascii=False, indent=2))
         return
     permit = root / "unlocked"
     with (root / "session.lock").open("a") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError as error:
-            raise Rejected("已有语音会话在运行") from error
+            if not args.unlock:
+                raise Rejected("已有语音会话在运行") from error
+            await local_command(control, "unlock")
+            print("已授权当前会话使用当前策略的语音动作")
+            return
         async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=3)) as client:
             op = await connect(client, args.connection, args.environment)
+            if not args.listen and (not op.idle or not op.settled or op.status["owner"]):
+                raise Rejected(op.issue() or "请先确认已收稳并释放遥控权，或使用 --listen 仅对话")
             if args.unlock:
                 permit.write_bytes(b"ready\n")
                 print("已解锁，未启动语音")
                 return
             if not args.text and not args.voice_socket.is_socket():
                 raise Rejected("找不到 VoiceKit 的 voice.sock，请检查服务和路径，文字联调可用 --text")
-            take_permit(root)
+            if args.listen:
+                # Consume a leftover one-shot grant without using it.
+                if permit.exists():
+                    take_permit(root)
+            else:
+                take_permit(root)
             await run_agent(root, args, op)
-            # Only a clean handover reaches this point.
-            permit.write_bytes(b"ready\n")
 
 
 if __name__ == "__main__":
@@ -160,14 +198,19 @@ if __name__ == "__main__":
     mode.add_argument("--real", dest="environment", action="store_const", const="real")
     parser.add_argument("--connection", type=Path, default=STATE / "humanoid-operator/g1/connection.json")
     maintenance = parser.add_mutually_exclusive_group()
+    maintenance.add_argument("--listen", action="store_true", help="常驻对话，启动时无运动权限")
+    maintenance.add_argument("--status", action="store_true", help="查询当前语音会话、能力和反馈")
+    maintenance.add_argument("--disarm", action="store_true", help="撤回运动授权并请求收回，保留对话")
     maintenance.add_argument("--stop", action="store_true", help="独立连接本机本体，停止语音动作并锁存")
-    maintenance.add_argument("--unlock", action="store_true", help="只解除本机停止锁存，须已检查机器人")
+    maintenance.add_argument("--unlock", action="store_true", help="检查机器人后，授权当前会话或签发一次启动许可")
     parser.add_argument("--stop-source", choices=("estop", "remote"), help="已独立验证的硬件急停或遥控停止")
+    parser.add_argument("--config", type=Path, help="G1 现场 robot.toml")
+    parser.add_argument("--body", type=Path, default=PROFILE, help="本机动作禁用清单")
     parser.add_argument("--text", action="store_true", help="连接 omni-agent chat，不打开 VoiceKit")
     parser.add_argument("--voice-socket", type=Path, default=Path("/run/voicekit/voice.sock"))
     parser.add_argument("--planner", nargs=2, metavar=("BASE_URL", "MODEL"), help="启用慢脑，密钥取 LLM_API_KEY")
     args = parser.parse_args()
-    if args.environment == "real" and not (args.stop or args.unlock or args.stop_source):
+    if args.environment == "real" and not (args.stop or args.status or args.disarm or args.unlock or args.stop_source):
         parser.error("实机须先独立验证停止通道，并通过 --stop-source 声明")
     try:
         asyncio.run(main(args))

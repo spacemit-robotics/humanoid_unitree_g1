@@ -1,9 +1,11 @@
-# App-specific actions. The launcher adds VoiceKit or text input and optionally a planner.
-
+# Site-specific settings for G1. The launcher supplies stop_sources and interaction.
 [robot]
 name = "小吉"
+wake_word = "小进小进"
 body = "宇树 G1 人形机器人"
-persona = "用中文简短回答。只从当前能力目录选择动作。禁止自行上电、切策略、行走或导航。没有完成证据时不要宣称动作已完成。"
+persona = """用中文简短回答。只从当前可用能力中选择动作。禁止自行上电、切策略、行走或导航。
+手动遥控期间只对话。闲聊、问句、转述、否定、未说清的指令均不提议动作，先回答或澄清。用户说了多个要求时，先检查整句，任何一步不支持都先解释，不截取其中一段执行。
+没有完成证据时不要宣称动作已完成。停止、拒绝、失权或失败后不再继续或补做。"""
 
 [runtime]
 # External body socket under this session's private --root.
@@ -11,19 +13,63 @@ persona = "用中文简短回答。只从当前能力目录选择动作。禁止
 [core.limits]
 cancel_timeout_s = 3.0
 
+[core.fast]
+# The SDK already owns wave grammar. Guard negation, narration and mixed requests before it.
+# A high score alone cannot resolve negation. The optional judge is for simulation evaluation.
+judge_intent_threshold = 0.99
+beyond = ["再", "接下来", "同时", "一起", "并且", "和", "去", "到", "走", "跑", "导航", "移动",
+          "往", "转", "拿", "抓", "搬", "跳", "舞", "鼓掌", "拍手", "握", "飞吻",
+          "不", "别", "没", "禁止", "莫", "甭", "无须", "等会", "稍等", "说", "教",
+          "今天", "下次", "以后", "打算", "学", "喜欢", "看到", "看见", "以为", "模仿", "记得", "听到", "表扬",
+          "你好", "谢谢", "唱", "故事", "拍照", "拥抱", "蹲", "站", "坐", "抱", "比心"]
+
 [core.fast.judge_labels]
 stop = "停下"
 none = "以上都不是"
 "body:wave" = "挥手"
+"body:clap" = "鼓掌"
+"body:kiss" = "飞吻"
+
+[core.fast.misheard]
+"亭下" = "停下"
 
 [core.fast.phrases]
+"挥个手" = "body:wave"
 "跟大家挥个手" = "body:wave"
 "握手" = "body:handshake"
 "握个手" = "body:handshake"
 "鼓掌" = "body:clap"
+"帮我鼓个掌" = "body:clap"
+"鼓个掌" = "body:clap"
 "拍拍手" = "body:clap"
+"拍手" = "body:clap"
 "飞吻" = "body:kiss"
 "来个飞吻" = "body:kiss"
 "跳玛卡莲娜舞" = "body:macarena"
 "跳个舞" = "body:macarena"
 "别跳了" = "stop"
+"停止动作" = "stop"
+"别动" = "stop"
+"停下" = "stop"
+
+[[planner.skills]]
+name = "依次表演"
+when = "用户明确要求组合多个交互动作或舞蹈"
+steps = """
+先核对整个顺序和能力目录。有导航、移动操作或不可用动作时，不执行其中任何一步。
+每次只 propose 一步，握手和跳舞须等确认。收到上一动作完成回执后再进行下一步。
+取消、中断、人工接手、超时或结果不明确时结束本次任务，不重试。"""
+
+# Simulation evaluation only. Generic Laya and Go2 models are not G1 motion classifiers.
+# [plugins.judge]
+# provider = "intent"
+# model_id = "laya-multilingual-v1"
+# model_dir = "/opt/models/laya-multilingual-v1"
+# engine = "laya"
+# threads = 2
+# pad_multiple = 16
+
+# [planner.model]
+# base_url = "http://127.0.0.1:8000/v1"
+# model = "REPLACE_WITH_MODEL"
+# context_window = 32768

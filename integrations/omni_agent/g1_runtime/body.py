@@ -7,45 +7,14 @@ import secrets
 import time
 from datetime import datetime, timezone
 
+from .catalog import ACTIONS, descriptor
 from .operator import Rejected
 
 TTL = 2.0
-# Public id -> title, SONIC key, SuperMimic key. Never accept a clip path or key from a prompt.
-ACTIONS = {
-    "wave": ("挥手", "wave_high", "sm_wave_high"),
-    "handshake": ("握手", "handshake", "sm_handshake"),
-    "clap": ("鼓掌", "clap_short", "sm_clap_short"),
-    "kiss": ("飞吻", "blow_kiss", "sm_blow_kiss"),
-    "macarena": ("跳玛卡莲娜舞", "macarena", None),
-}
 
 
 def now():
     return datetime.now(timezone.utc).isoformat()
-
-
-def descriptor(name):
-    title = ACTIONS[name][0]
-    item = dict(
-        capability_id=name,
-        title=title,
-        description=title + "一次",
-        version="1",
-        kind="motion",
-        risk_class="normal",
-        resumable=False,
-        max_duration_s=30,
-        input_schema=dict(type="object", properties={}, additionalProperties=False),
-        expected_effects=["skill_completed"],
-        available=True,
-    )
-    if name == "wave":
-        item.update(standard_id="gesture.wave", expected_effects=["posture_held"])
-    if name == "handshake":
-        item.update(risk_class="elevated", operator_checks=["对方站稳并同意握手"])
-    if name == "macarena":
-        item.update(risk_class="elevated", operator_checks=["周围有足够的舞蹈空间"], max_duration_s=120)
-    return item
 
 
 class Refusal(Exception):
@@ -53,19 +22,18 @@ class Refusal(Exception):
 
 
 class Body:
-    def __init__(self, operator, *, planner=False):
+    def __init__(self, operator, *, planner=False, disabled=None, authorized=True, record=None):
         self.op = operator
         self.policy = operator.status["policy"]
-        # Elevated requests need the planner's confirmation flow, even for exact phrases.
-        self.allowed = {
-            name for name in ACTIONS if self.key(name) and (planner or descriptor(name)["risk_class"] == "normal")
-        }
+        self.planner = planner
+        self.disabled = disabled or {}
         self.boot = secrets.token_hex(12)
         self.epoch = secrets.token_hex(16)
         self.holder = None
         self.deadline = 0
         self.latch = None
-        self.authorized = True
+        self.record = record
+        self.authorized = authorized
         self.actions = {}
         self.active = None
         self.idle = asyncio.Event()
@@ -76,23 +44,58 @@ class Body:
         self.last_state = None
 
     def key(self, name):
-        return ACTIONS[name][1 if self.policy == "sonic" else 2]
+        return ACTIONS[name].get(self.policy)
+
+    @property
+    def allowed(self):
+        return {
+            name for name in ACTIONS
+            if self.key(name) and (self.planner or descriptor(name)["risk_class"] == "normal")
+        }
+
+    def can_start(self):
+        return (self.op.idle and self.op.settled and not self.op.status["owner"]
+                and self.op.status["policy"] == self.policy)
+
+    def arm(self):
+        if self.authorized or self.active or self.latch or not self.halted:
+            raise Rejected("仍在执行、已授权或停止已锁存")
+        if not self.can_start():
+            raise Rejected(self.op.issue() or "请等待动作结束、策略稳定并释放遥控权")
+        self.revoke()
+        self.authorized = True
+        self.changed()
+
+    def disarm(self):
+        if self.authorized:
+            self.authorized = False
+            self.revoke()
+            if self.active:
+                self.cancel("ownership_lost")
+            self.changed()
 
     def capabilities(self):
         keys = self.op.actions()
         caps = []
+        allowed = self.allowed
         for name in ACTIONS:
-            if name in self.allowed:
+            if name in allowed:
                 cap = descriptor(name)
-                if self.key(name) not in keys:
+                if name in self.disabled:
+                    cap.update(available=False, unavailable_reason=self.disabled[name])
+                elif self.key(name) not in keys:
                     cap.update(available=False, unavailable_reason="当前动作目录未开放")
                 caps.append(cap)
         return caps
 
+    @property
+    def manual(self):
+        return bool(self.op.status["owner"]) and not self.op.status["owns_control"]
+
     def state(self):
         issue = self.op.issue()
-        owner = self.authorized and not self.latch
-        ready = self.op.idle and not self.active and owner
+        owner = self.authorized and not self.latch and not self.manual
+        ready = self.can_start() and not self.active and owner
         return dict(
             contract="body/1",
             robot_id="g1",
@@ -101,12 +104,12 @@ class Body:
             lease=dict(held=self.holder is not None, remaining_s=max(0, self.deadline - time.monotonic())),
             latch=self.latch or dict(latched=False, reason=None, since=None),
             owned=owner,
-            ownership_reason=None if owner else "语音交权已失效，请操作员重新启动",
+            ownership_reason=None if owner else ("人工遥控中" if self.manual else "仅对话，等待操作员授权"),
             ready=not issue,
             issues=[issue] if issue else [],
             motion_ready=ready,
-            blockers=[] if ready else [issue or "动作未结束或未交权"],
-            stopped=self.op.idle and not self.active and self.halted,
+            blockers=[] if ready else [issue or ("等待收稳" if not self.op.settled else "动作未结束或未交权")],
+            stopped=self.op.idle and self.op.settled and not self.active and self.halted,
             active_actions=[self.active["action_key"]] if self.active else [],
         )
 
@@ -126,6 +129,8 @@ class Body:
             if self.active:
                 self.cancel(reason)
             self.changed()
+            if self.record:
+                self.record.start(self.latch)
 
     def revoke(self):
         self.holder = None
@@ -155,10 +160,11 @@ class Body:
                 await asyncio.wait_for(self.idle.wait(), 2.5)
             except TimeoutError:
                 failures.append("cancel")
-            stopped = not failures and self.idle.is_set() and self.halted and self.op.idle
+            stopped = not failures and self.state()["stopped"]
             if not stopped:
                 failures.append("interaction")
-            return dict(latched=True, persisted=True, stopped=stopped, epoch=self.epoch, failures=failures)
+            persisted = self.record is None or await self.record.confirmed()
+            return dict(latched=True, persisted=persisted, stopped=stopped, epoch=self.epoch, failures=failures)
         if op == "actions.list":
             return dict(actions=list(self.actions.values())[-32:])
         if op == "action.get":
@@ -171,6 +177,8 @@ class Body:
         if self.latch or not self.authorized:
             raise Refusal("stop_latched" if self.latch else "blocked")
         if op == "lease.acquire":
+            if self.manual:
+                raise Refusal("blocked")
             if self.holder is not None:
                 raise Refusal("lease_held")
             self.holder = peer
@@ -201,15 +209,15 @@ class Body:
                 raise Refusal("action_key_reused")
         else:
             name = args.get("capability_id")
-            if name not in self.allowed:
+            if not isinstance(name, str) or name not in self.allowed:
                 raise Refusal("unsupported_capability")
             if args.get("args") != {}:
                 raise Refusal("invalid_args")
             if self.active:
                 raise Refusal("busy")
-            if not self.op.idle or self.op.status["owner"] or self.op.status["policy"] != self.policy:
+            if not self.can_start():
                 raise Refusal("blocked")
-            if self.key(name) not in self.op.actions():
+            if name in self.disabled or self.key(name) not in self.op.actions():
                 raise Refusal("unavailable")
             record = dict(
                 action_key=key,
@@ -229,6 +237,7 @@ class Body:
             self.started = time.monotonic()
             self.request_id = None
             self.cancel_sent = False
+            self.returned_at = None
             self.motion_id = None
             self.changed()
         return dict(action_key=key, state=record["state"])
@@ -257,6 +266,10 @@ class Body:
                 )
             ]
         )
+        if measurement := self.op.measurements():
+            result["effects"][0]["evidence"].append(
+                dict(source="operator.robot_feedback", closed_loop=True, measured=measurement)
+            )
         a.update(state=state, code=code, halted=halted, result=result, finished_at=now())
         self.active = None
         self.halted = halted
@@ -266,18 +279,21 @@ class Body:
 
     async def poll(self):
         """Serialize HMI writes, while the independent stop connection can revoke at any await."""
-        await self.op.refresh()
+        try:
+            await self.op.refresh()
+        except (OSError, Rejected):
+            if self.latch and self.active:
+                self.finish("failed", "blocked", halted=False)
+                return
+            raise
         self.expire()
         s = self.op.status
-        if s["owner"] and not s["owns_control"]:
-            self.authorized = False
-            self.revoke()
-            if self.active:
+        if self.manual or s["policy"] != self.policy or self.op.issue():
+            self.disarm()
+            if self.active and not s["owns_control"]:
                 self.finish("canceled", "ownership_lost", self.op.idle)
-            self.changed()
-            return
-        if self.op.issue() or s["policy"] != self.policy:
-            raise Rejected(self.op.issue() or "策略已切换")
+            if not self.active:
+                self.policy = s["policy"]
         caps = self.capabilities()
         if caps != self.caps:
             self.caps = caps
@@ -286,23 +302,37 @@ class Body:
         if not self.active:
             return
         name = self.active["capability_id"]
-        if self.request_id is None:
-            await self._start(name)
-        else:
-            await self._advance(name)
+        try:
+            if self.request_id is None:
+                await self._start(name)
+            else:
+                await self._advance(name)
+        except (Rejected, OSError):
+            if not self.latch:
+                raise
+            # Keep the stop channel alive long enough to deliver a negative receipt.
+            self.finish("failed", "cancel_timeout" if self.cancel_sent else "blocked", halted=False)
 
     async def _start(self, name):
         if self.cancel_code:
             self.finish("canceled", self.cancel_code)
             return
-        if not self.op.idle or self.key(name) not in self.op.actions():
+        if not self.can_start() or self.key(name) not in self.op.actions():
             self.finish("failed", "blocked")
             return
-        await self.op.request("acquire")
+        try:
+            await self.op.request("acquire")
+        except Rejected:
+            # Manual acquire can win the race after the last status read.
+            self.disarm()
+            self.finish("canceled", "ownership_lost", self.op.idle)
+            return
         await self.op.refresh()
         self.expire()
         if (
-            not self.op.idle
+            not self.authorized
+            or not self.op.idle
+            or not self.op.settled
             or not self.op.status["owns_control"]
             or self.op.status["policy"] != self.policy
             or self.key(name) not in self.op.actions()
@@ -346,9 +376,15 @@ class Body:
             if motion["phase"] not in ("BLEND_IN", "PLAYING", "HOLDING", "BLEND_OUT", "FINISHED"):
                 raise Rejected("未知动作阶段或请求被拒绝")
             if motion["phase"] == "FINISHED":
-                await self._release()
-                return
-            if self.cancel_code and not self.cancel_sent:
+                if self.returned_at is None:
+                    self.returned_at = time.monotonic()
+                    self.op.quiet_since = None
+                if self.op.settled:
+                    await self._release()
+                    return
+                if time.monotonic() - self.returned_at >= 1.5:
+                    raise Rejected("收到动作结束，但未确认关节和 IMU 收稳")
+            elif self.cancel_code and not self.cancel_sent:
                 self.previous = self.motion_id
                 self.motion_id = None
                 reply = await self.op.request("cancel")
@@ -363,7 +399,7 @@ class Body:
     async def _release(self):
         await self.op.request("release")
         await self.op.refresh()
-        if self.op.status["owns_control"] or not self.op.idle:
+        if self.op.status["owns_control"] or not self.op.idle or not self.op.settled:
             raise Rejected("未确认动作结束")
         self.expire()
         if self.cancel_code:

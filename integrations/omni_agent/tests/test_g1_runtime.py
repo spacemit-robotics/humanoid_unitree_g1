@@ -1,0 +1,293 @@
+# Copyright (C) 2026 SpacemiT (Hangzhou) Technology Co. Ltd.
+# SPDX-License-Identifier: Apache-2.0
+"""Run against the actual SDK fast path and the G1 runtime. No audio device or robot required."""
+
+import asyncio
+from importlib.util import find_spec
+import json
+from pathlib import Path
+import tempfile
+import tomllib
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+import g1_agent
+import g1_site
+from g1_runtime.body import Body, Refusal
+from g1_runtime.catalog import ACTIONS, PROFILE, descriptor, exclusions
+from g1_runtime.interlock import StopRecord
+from g1_runtime.operator import Rejected
+from g1_runtime.server import Server, local_command, local_control, operator_stop
+from test_voice_actions import SimulatedHmi
+
+
+@unittest.skipUnless(find_spec("omni_agent"), "requires the SDK Omni Agent wheel")
+class Phrases(unittest.TestCase):
+    def test_routing(self):
+        from robot_brain.catalog import from_body
+        from robot_brain.fast import FastBrain
+
+        fast = tomllib.loads(PROFILE.with_name("robot.toml").read_text())["core"]["fast"]
+        caps = [from_body(descriptor(name)) for name in ACTIONS]
+        catalog = SimpleNamespace(items={cap.id: cap for cap in caps})
+        brain = FastBrain(catalog, labels=fast["judge_labels"], phrases=fast["phrases"],
+                          misheard=fast["misheard"], beyond=fast["beyond"])
+        for phrase, name in [
+            ("打个招呼", "wave"), ("给大家挥挥手", "wave"),
+            ("跟大家挥个手", "wave"), ("挥挥手", "wave"), ("帮我鼓个掌", "clap"), ("来个飞吻", "kiss")
+        ]:
+            decision = brain.decide(phrase)
+            self.assertEqual(decision.kind, "act", phrase)
+            self.assertEqual([m.cap.id for m in decision.matches], ["body:" + name])
+        for online in (False, True):
+            brain.judge = SimpleNamespace(ready=online)
+            for phrase in ("停下", "别动", "别跳了", "亭下"):
+                self.assertEqual(brain.decide(phrase).kind, "stop", phrase)
+            for phrase in ("鼓掌再挥手", "拍手再挥手", "跳个舞再挥挥手", "握个手再挥手",
+                           "去厨房挥手", "去会议室跟大家挥手", "拿个杯子挥挥手", "不要挥手",
+                           "不挥手", "我不想让你挥手", "我没叫你挥手", "我在教你挥手", "我说挥手你就挥手",
+                           "她教你招招手", "谢谢你", "唱首歌", "不需要打招呼",
+                           "你会挥手吗", "先挥手再鼓掌", "握手", "跳个舞"):
+                self.assertEqual(brain.decide(phrase).kind, "slow", phrase)
+
+
+class Session(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.op = SimulatedHmi()
+        self.body = Body(self.op, authorized=False)
+        self.peer = object()
+
+    async def submit(self):
+        lease = await self.body.command(self.peer, "lease.acquire", {})
+        args = dict(action_key="wave-1", epoch=lease["epoch"], args={}, capability_id="wave")
+        await self.body.command(self.peer, "action.submit", args)
+
+    async def test_rearm_requires_explicit_grant_after_manual(self):
+        self.op.status.update(state="POWER_OFF", owner="web#7")
+        await self.body.poll()
+        with self.assertRaises(Rejected):
+            self.body.arm()
+        self.op.status.update(state="RL", owner="")
+        await self.body.poll()
+        self.assertFalse(self.body.state()["owned"])
+        self.body.arm()
+        epoch = self.body.epoch
+        await self.submit()
+        self.op.status.update(owner="android#3")
+        await self.body.poll()
+        self.assertNotEqual(self.body.epoch, epoch)
+        self.op.status.update(owner="")
+        await self.body.poll()
+        self.assertFalse(self.body.state()["owned"])
+        self.assertFalse(self.op.calls)
+        self.assertFalse(self.body.latch)
+
+    async def test_switch_refreshes_catalog_without_grant(self):
+        self.body.arm()
+        self.op.status["policy"] = "supermimic_mode"
+        self.op.catalog["policies"][0]["name"] = "supermimic_mode"
+        await self.body.poll()
+        self.assertFalse(self.body.authorized)
+        self.body.arm()
+        await self.submit()
+        await self.body.poll()
+        self.assertEqual(self.op.calls[-1], ("interaction", {"action": "sm_wave_high"}))
+
+    async def test_refuse_old_lease_after_rearm(self):
+        self.body.arm()
+        grant = await self.body.command(self.peer, "lease.acquire", {})
+        self.body.disarm()
+        self.body.arm()
+        await self.body.command(self.peer, "lease.acquire", {})
+        with self.assertRaisesRegex(Refusal, "stale_epoch"):
+            await self.body.command(self.peer, "action.submit", grant)
+
+    async def test_manual_wins_acquire_race(self):
+        self.body.arm()
+        await self.submit()
+
+        async def lose(op):
+            self.assertEqual(op, "acquire")
+            raise Rejected("busy")
+
+        self.op.request = lose
+        await self.body.poll()
+        self.assertFalse(self.body.active)
+        self.assertFalse(self.body.authorized)
+
+    async def test_disarm_is_a_single_controlled_cancel(self):
+        self.body.arm()
+        await self.submit()
+        await self.body.poll()
+        self.op.ack("PLAYING")
+        self.body.disarm()
+        self.body.disarm()
+        await self.body.poll()
+        self.op.ack("BLEND_OUT")
+        await self.body.poll()
+        self.assertTrue(self.op.status["owns_control"])
+        with self.assertRaises(Rejected):
+            self.body.arm()
+        self.op.status["interaction"]["phase"] = "FINISHED"
+        await self.body.poll()
+        self.assertEqual([c[0] for c in self.op.calls], ["acquire", "interaction", "cancel", "release"])
+        self.assertEqual(self.body.actions["wave-1"]["code"], "ownership_lost")
+
+    async def test_disabled_is_enforced_at_execution(self):
+        self.body = Body(self.op, disabled={"wave": "试验中"})
+        self.assertEqual(self.body.caps[0]["unavailable_reason"], "试验中")
+        with self.assertRaisesRegex(Refusal, "unavailable"):
+            await self.submit()
+        self.assertFalse(self.op.calls)
+
+    async def test_status_and_unlock_separate_from_brain(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            sock = Path(tmp) / "local.sock"
+            async with await local_control(sock, self.body, "sim"):
+                with self.assertRaisesRegex(Refusal, "unsupported"):
+                    await self.body.command(self.peer, "unlock", {})
+                self.assertFalse((await local_command(sock, "status"))["state"]["owned"])
+                await local_command(sock, "unlock")
+                self.assertTrue(self.body.authorized)
+                await local_command(sock, "disarm")
+                self.assertFalse(self.body.authorized)
+                self.body.latch_stop("stop")
+                with self.assertRaises(Rejected):
+                    await local_command(sock, "unlock")
+
+    async def test_stop_reply_survives_supervisor_exit(self):
+        transport = Server(self.body)
+        with tempfile.TemporaryDirectory() as tmp:
+            sock = Path(tmp) / "stop.sock"
+            async with await asyncio.start_unix_server(transport.serve, path=sock):
+                request = asyncio.create_task(operator_stop(sock))
+                async with asyncio.timeout(2):
+                    while not self.body.latch:
+                        await asyncio.sleep(0)
+                    await transport.flush_stops()
+                    transport.close()
+                    self.assertTrue((await request)["stopped"])
+
+    async def test_wait_for_new_quiet_frames_after_finished(self):
+        self.op.monitoring = True
+        frame = dict(stream_id=1, available=True, fresh=True, joint_positions=[0]*29,
+                     joint_velocities=[0]*29, orientation=[1, 0, 0, 0], angular_velocity=[0, 0, 0])
+
+        def sample(seq, **extra):
+            self.op.observe(frame | dict(sequence=seq) | extra)
+
+        sample(1)
+        self.op.quiet_since -= 0.25
+        sample(2)
+        self.body.arm()
+        await self.submit()
+        await self.body.poll()
+        self.op.ack("FINISHED")
+        await self.body.poll()
+        self.assertIsNone(self.op.quiet_since)
+        sample(2)
+        self.assertIsNone(self.op.quiet_since)
+        sample(3)
+        sample(4, joint_velocities=[0]*28 + [1.88])
+        self.assertIsNone(self.op.quiet_since)
+        sample(5)
+        sample(6, angular_velocity=[0.15, 0.15, 0])
+        await self.body.poll()
+        self.assertTrue(self.op.status["owns_control"])
+        self.assertFalse(self.body.state()["stopped"])
+        self.assertIsNone(self.op.quiet_since)
+        sample(7)
+        self.op.quiet_since -= 0.25
+        sample(8)
+        await self.body.poll()
+        self.assertFalse(self.op.status["owns_control"])
+        self.assertTrue(self.body.state()["stopped"])
+        effect = self.body.actions["wave-1"]["result"]["effects"][0]
+        self.assertEqual(effect["verdict"], "unverified")
+        self.assertEqual(effect["evidence"][-1]["measured"]["sequence"], 8)
+
+    async def test_recorder_failure_does_not_block_cancel(self):
+        self.body.arm()
+        await self.submit()
+        await self.body.poll()
+        self.op.ack("PLAYING")
+        with tempfile.TemporaryDirectory() as tmp:
+            self.body.record = StopRecord(Path(tmp))
+            with patch("threading.Thread.start", side_effect=RuntimeError):
+                self.body.latch_stop("stop")
+            await self.body.poll()
+            self.assertEqual(self.op.calls[-1][0], "cancel")
+            self.assertFalse(self.body.authorized)
+            self.op.ack("FINISHED")
+            await self.body.poll()
+            reply = await self.body.command(self.peer, "stop", {})
+            self.assertTrue(reply["stopped"])
+            self.assertFalse(reply["persisted"])
+
+    async def test_feedback_must_advance_and_be_finite(self):
+        self.op.monitoring = True
+        frame = dict(stream_id=1, sequence=1, available=True, fresh=True, joint_positions=[0]*29,
+                     joint_velocities=[0]*29, orientation=[1, 0, 0, 0], angular_velocity=[0, 0, 0])
+        self.assertFalse(self.op.idle)
+        self.op.observe(frame)
+        self.assertTrue(self.op.idle)
+        self.op.feedback_at -= 1
+        self.op.observe(frame)
+        self.assertFalse(self.op.idle)
+        for change in (dict(angular_velocity=None), dict(joint_positions=[float("nan")]*29),
+                       dict(joint_velocities=[]), dict(orientation=[0]*4), dict(fresh=False)):
+            self.op.observe(frame | dict(sequence=2) | change)
+            self.assertFalse(self.op.idle)
+            self.assertIsNone(self.op.measurements())
+
+
+class Site(unittest.TestCase):
+    def test_judge_models_are_simulation_only(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "robot.toml"
+            args = SimpleNamespace(config=path, environment="real", stop_source="remote", text=True, planner=None)
+            for name in ("laya-multilingual-v1", "laya-go2-pilot-q-v1"):
+                path.write_text(f'[plugins.judge]\nprovider="intent"\nmodel_id="{name}"\n')
+                args.environment = "sim"
+                self.assertEqual(tomllib.loads(g1_agent.configuration(args))["plugins"]["judge"]["model_id"], name)
+                args.environment = "real"
+                with self.assertRaises(Rejected):
+                    g1_agent.configuration(args)
+            for raw in ('[core.fast]\njudge_socket="/tmp/judge"', '[plugins.judge]\nprovider="intent"'):
+                path.write_text(raw)
+                with self.assertRaises(Rejected):
+                    g1_agent.configuration(args)
+
+    def test_cannot_map_arbitrary_clip(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "body.json"
+            for raw in ({"disabled": {"unknown": "test"}}, {"disabled": {"wave": ""}},
+                        {"actions": {"wave": {"sonic": "walk"}}, "disabled": {}}):
+                path.write_text(json.dumps(raw))
+                with self.assertRaises(ValueError):
+                    exclusions(path)
+
+    def test_install_preserves_config_and_previous_version_on_failure(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            site = Path(tmp)
+            g1_site.init(site)
+            data = site / "draft/body.json"
+            data.write_text('{"disabled":{"wave":"test"}}')
+            g1_site.init(site)
+            self.assertEqual(exclusions(data), {"wave": "test"})
+            with patch.object(g1_site, "validate") as check:
+                g1_site.install(site, "/usr/bin/voicekitd", "remote")
+                unit = (site / "g1-agent.service").read_text()
+                self.assertIn("--listen", unit)
+                self.assertNotIn("--unlock", unit)
+                first = (site / "current").resolve()
+                check.side_effect = ValueError
+                with self.assertRaises(ValueError):
+                    g1_site.install(site, "/usr/bin/voicekitd", "remote")
+                self.assertEqual(first, (site / "current").resolve())
+                check.side_effect = None
+                g1_site.install(site, "/usr/bin/voicekitd", "remote")
+                self.assertEqual(first, (site / "previous").resolve())
+                g1_site.activate(site, first)
+                self.assertEqual(first, (site / "current").resolve())

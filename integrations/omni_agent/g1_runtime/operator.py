@@ -4,6 +4,7 @@
 
 import asyncio
 import json
+import math
 import time
 
 import aiohttp
@@ -21,6 +22,60 @@ class Operator:
         self.updated = 0.0
         self.status = {}
         self.catalog = {}
+        self.feedback = None
+        self.feedback_at = 0.0
+        self.monitoring = False
+        self.quiet_since = None
+
+    def observe(self, data):
+        frame = data["stream_id"], data["sequence"]
+        old = self.feedback
+        self.feedback = data
+        if old and frame == (old["stream_id"], old["sequence"]):
+            if self.feedback_issue():
+                self.quiet_since = None
+            return
+        now = time.monotonic()
+        if not old or old["stream_id"] != frame[0] or old["sequence"] > frame[1] or now - self.feedback_at > 0.5:
+            self.quiet_since = None
+        self.feedback_at = now
+        sample = self.measurements()
+        if not sample or sample["max_joint_speed_rad_s"] > 0.5 or sample["gyro_rad_s"] > 0.2:
+            self.quiet_since = None
+        elif self.quiet_since is None:
+            self.quiet_since = now
+
+    @property
+    def settled(self):
+        # Voice handover only. Count advancing sensor frames, never time spent waiting on the socket.
+        return not self.monitoring or (
+            self.quiet_since is not None and self.feedback_at - self.quiet_since >= 0.2 and not self.feedback_issue()
+        )
+
+    def feedback_issue(self):
+        if not self.monitoring:
+            return ""
+        f = self.feedback
+        if not f or not f["available"] or not f["fresh"] or time.monotonic() - self.feedback_at > 0.5:
+            return "关节或 IMU 反馈过期"
+        for key, size in (("joint_positions", 29), ("joint_velocities", 29),
+                          ("orientation", 4), ("angular_velocity", 3)):
+            values = f.get(key)
+            if not isinstance(values, list) or len(values) != size or not all(
+                type(x) in (int, float) and math.isfinite(x) for x in values
+            ):
+                return "关节或 IMU 反馈无效"
+        if not 0.9 <= math.hypot(*f["orientation"]) <= 1.1:
+            return "IMU 姿态无效"
+        return ""
+
+    def measurements(self):
+        if not self.monitoring or self.feedback_issue():
+            return None
+        f = self.feedback
+        return dict(sequence=f["sequence"], stream_id=f["stream_id"],
+                    max_joint_speed_rad_s=max(map(abs, f["joint_velocities"])),
+                    gyro_rad_s=math.hypot(*f["angular_velocity"]))
 
     async def request(self, op, **args):
         self.sequence += 1
@@ -30,6 +85,9 @@ class Operator:
                 msg = await self.ws.receive_json()
                 if msg.get("v") != 1:
                     raise ConnectionError("operator protocol version")
+                if msg.get("event") == "robot_feedback":
+                    self.observe(msg["data"])
+                    continue
                 if msg.get("event") in ("status", "catalog"):
                     # Drain pushed snapshots. Use the response to our own status
                     # request as the freshness barrier, never a buffered heartbeat.
@@ -67,7 +125,7 @@ class Operator:
             for axis in ("vx", "vy", "wz")
         ):
             return "请先停稳并确认速度归零"
-        return ""
+        return self.feedback_issue()
 
     @property
     def idle(self):
@@ -91,7 +149,15 @@ async def connect(session: aiohttp.ClientSession, path, environment):
     operator = Operator(ws, environment)
     data = await operator.request("hello", name="voice", token=connection["token"])
     operator.catalog = data["catalog"]
-    await operator.refresh()
-    if not operator.idle or operator.status["owner"]:
-        raise Rejected(operator.issue() or "请等待动作结束，释放遥控权后再启动语音")
+    if operator.catalog.get("robot") != "g1" or operator.catalog.get("environment") != environment:
+        raise Rejected("请检查 G1 及仿真或实机环境")
+    await operator.request("subscribe_robot_feedback", enabled=True)
+    operator.monitoring = True
+    for _ in range(20):
+        await operator.refresh()
+        if operator.status.get("environment") != environment:
+            raise Rejected("运控环境不匹配")
+        if operator.settled:
+            break
+        await asyncio.sleep(0.05)
     return operator

@@ -1,36 +1,34 @@
 # G1 语音动作
 
-操作员先让 G1 在 SONIC 或 SuperMimic 下站稳并交权，再启动一次前台会话。
-退出会话即可继续使用原遥控端。此入口默认关闭，不改变开机服务、模型或运控参数。
+推荐用 `--listen` 启动。操作员仍可遥控，语音端只对话。要执行动作，先让 G1 在 SONIC 或 SuperMimic 下站稳、释放遥控权，再在本机授权。编译 G1 不会自动启用服务。
 
 ```text
 VoiceKit（唤醒、识别、播报）或文字终端
     → Omni Agent Core（规则、打断、确认，可选 Planner）
     → 本机 body/1 套接字
-    → G1 前台进程内的 g1_runtime
+    → G1 启动器内的 g1_runtime
     → operator_service 的 WebSocket v1
     → 当前 RL 策略的交互动作
 ```
 
 [启动器](g1_agent.py) 读取 [应用配置](robot.toml)，在用户私有目录下启动本体服务和独立的 Omni Agent 子进程。
-核心只看见能力名和空参数。动作键在 [本体适配器](g1_runtime/body.py) 内映射，并与当前策略下操作服务公布的目录取交集。
+[动作表](body.json) 将能力名映射到策略动作键。[本体适配器](g1_runtime/body.py) 只接受空参数，并在派发时复核当前策略、HMI 目录与现场禁用清单。
 语音没有上电、切策略、速度、步态规划、导航、移动操作、解锁或任意文件播放入口。
 
 | 口令示例 | SONIC | SuperMimic | 条件 |
 | --- | --- | --- | --- |
-| 挥挥手、跟大家挥个手 | `wave_high` | `sm_wave_high` | 固定口令 |
-| 鼓掌、拍拍手 | `clap_short` | `sm_clap_short` | 固定口令 |
-| 飞吻、来个飞吻 | `blow_kiss` | `sm_blow_kiss` | 固定口令 |
+| 挥挥手、跟大家挥个手 | `wave_high` | `sm_wave_high` | 快脑 |
+| 鼓掌、拍拍手 | `clap_short` | `sm_clap_short` | 快脑 |
+| 飞吻、来个飞吻 | `blow_kiss` | `sm_blow_kiss` | 快脑 |
 | 握手、握个手 | `handshake` | `sm_handshake` | 启用慢脑，确认对方站稳且愿意握手 |
 | 跳个舞、跳玛卡莲娜舞 | `macarena` | 不开放 | 启用慢脑，确认周围有足够空间 |
 
 后两项按 `elevated` 注册，由核心对慢脑的动作提议发起确认。未启用慢脑时不公布这两项。
 慢脑指 Omni Agent 的语言模型规划进程，和 SONIC 的步态规划器分别运行。此入口要求步态规划器空闲。
 
-## 在 PC 仿真上试用
+## PC 仿真
 
-1. 从 SDK 根目录编译 G1，准备仿真依赖和动作资产。PC 用 SONIC 时按 [G1 说明](../../README.md) 选用 FP32 解码器。先用原遥控验证所选动作能正常播放。
-2. 在 Python 3.11 以上的独立虚拟环境中安装当前 SDK 的 `spacemit-omni-agent` wheel 和 `aiohttp`。以下命令假定在 SDK 根目录，使用同一普通用户、同一 `XDG_STATE_HOME` 和已激活的虚拟环境。已有对应 wheel 时可跳过构建。
+从 SDK 根目录编译。请用 Python 3.11 或更新的虚拟环境，所有终端使用同一用户、虚拟环境和 `XDG_STATE_HOME`。先按 [G1 说明](../../README.md) 准备仿真依赖及动作资产，PC 上 SONIC 使用 FP32 解码器。
 
 ```bash
 source build/envsetup.sh
@@ -40,53 +38,85 @@ python -m pip install output/staging/share/omni-agent/wheels/spacemit_omni_agent
 run_g1.sh --sim --no-tui
 ```
 
-3. 在网页或手柄上选择策略，按常规流程进入 RL，确认站稳、速度归零、无故障、无动作、步态规划器为 `IDLE`，再释放控制权。若有其他客户端持权，启动器会退出。
-4. 在另一个终端执行。首次启动、停止锁存或异常退出后，操作员检查现场再单独执行 `--unlock`。此命令只修改本机语音会话的许可，不更改机器人状态。
+在另一终端启动文字联调。按启动器打印的命令，在第三个终端打开 `omni_agent chat`。文字输入跳过唤醒和 ASR。接入 VoiceKit 时去掉 `--text`，用 `--voice-socket` 指向允许当前用户以 controller 身份访问的 `voice.sock`。
 
 ```bash
 agent=output/staging/share/humanoid_unitree_g1/omni_agent/g1_agent.py
+python "$agent" --sim --listen --text
+```
+
+用原遥控端进入 RL 并站稳，停用步态规划器，确认无故障并释放控制权。在单独的操作终端按以下顺序联调。
+
+```bash
+agent=output/staging/share/humanoid_unitree_g1/omni_agent/g1_agent.py
+python "$agent" --sim --status
 python "$agent" --sim --unlock
-python "$agent" --sim --text
 ```
 
-5. 另开终端运行启动器打印的 `python -m omni_agent --root ... chat` 命令。输入“挥挥手”，核对播放和收回，再输入“鼓掌”，播放中输入 `/stop`。用 `/quit` 退出文字客户端，在启动器终端按 Ctrl+C 结束本次交权。
-
-仿真可另开终端独立遥控停止。以下命令直接通过本体套接字撤销语音会话，等待动作收回并锁存。它不依赖语音、文字客户端或慢脑，仍依赖本体进程和操作服务在线。
+输入“跟大家挥个手”，播放时用下列第一条命令撤权。第二条命令可重复查询。确认已收稳后再从原遥控端申请控制权。此时说“鼓掌”不应触发动作。
 
 ```bash
-python output/staging/share/humanoid_unitree_g1/omni_agent/g1_agent.py --sim --stop
+python "$agent" --sim --disarm
+python "$agent" --sim --status
 ```
 
-## 接入语音和可选慢脑
+| 操作 | 行为 |
+| --- | --- |
+| `--listen` | 启动无运动权限的会话，丢弃遗留许可。可在人工遥控或掉电时启动，需操作服务在线。 |
+| `--status` | `owner` 为 HMI 当前持有者，`state.owned` 为本体运动授权，`state.motion_ready` 表示可接受动作，`state.stopped` 表示已确认待命。 |
+| `--unlock` | 运行中仅授权当前会话和策略。未启动时签发一次启动许可，下一次不带 `--listen` 启动时消耗。正常退出、崩溃和重启都不会补发。 |
+| `--disarm` | 立即撤权并请求平滑收回，保留对话。返回的是当时的快照，收回可能仍在进行。 |
+| `--stop` | 通过独立连接停止语音动作并锁存，等待回执。启动器退出，常驻服务若重启仍只有对话权限。 |
 
-语音模式需要已启动的 VoiceKit 设备服务。给运行启动器的用户分配 `controller` 角色并允许访问 `voice.sock`。仅开放 `api.sock` 无法收发唤醒和打断事件。可通过 `--voice-socket` 指定实际路径。
-退出文字会话后，在同一终端按需选择一种启动方式。
+独立停止命令为 `python "$agent" --sim --stop`。它无需 ASR、Core 或 Planner 正常工作，仍依赖本体和 HMI 通信。若未确认收回或停止记录落盘失败，命令报错。检查现场后再授权。独立停止不替代硬件急停。
+
+## 快脑、慢脑和语音
+
+- [robot.toml](robot.toml) 中的 `[core.fast.phrases]` 定义整句口令，`misheard` 修正听错的整句，`beyond` 把否定、转述和混合请求等交给慢脑。“挥手”和“打招呼”沿用 SDK 的标准语法。规则只能覆盖已知情形。未配慢脑时，无法处理的请求只有固定应答。
+- `[core.fast.judge_labels]` 定义判断服务可选的动作。默认不开判断模型。通用 Laya 在 PC 测试中曾把“不挥手”判断成挥手，提高置信度门槛也无法消除这类误判。`laya-multilingual-v1` 和 Go2 专用的 `laya-go2-pilot-q-v1` 仅允许仿真评估。要试用 `[plugins.judge]`，需先安装匹配的 Intent 和模型。SDK 的 Laya 插件默认需要 SpaceMIT EP，纯 CPU 构建不能直接运行此插件。
+- 慢脑由 `[planner.model]` 或命令行 `--planner "$MODEL_BASE_URL" "$MODEL_NAME"` 二选一。模型需支持流式工具调用，按示例准备 32768 上下文。设置 `LLM_API_KEY`，启动器只把密钥传给 Planner 子进程。`[[planner.skills]]` 描述组合动作的顺序与中断处理。
+- 按唤醒词“小进小进”唤醒。动作中再次唤醒或丢失收音时，Core 请求取消。握手和舞蹈先试“不要”，核对无动作后再试“确认”。播报“好的”只表示收到请求。慢脑确认由 Core 执行，整个进程组和同账号下的本地客户端应可信。
+
+## 动作交接
+
+启动器从 `${XDG_STATE_HOME:-$HOME/.local/state}/humanoid-operator/g1/connection.json` 读取本机 HMI 凭据，可用 `--connection` 指定文件。仿真和实机的会话目录分开。授权走私有的 `operator.sock`，大脑使用的 `body/1` 没有授权指令。人工持权、策略改变、故障或反馈过期都会撤权，遥控释放后需重新授权。
+
+- 大脑租约 2 秒。仅派发时申请 HMI 独占控制权，复核当前策略、RL 状态、步态规划器空闲、速度归零和反馈。每约 200 ms 续租，状态约每 50 ms 更新，单次请求限时 400 ms。重复动作键不会重复播放。
+- 普通动作上限 30 秒，舞蹈 120 秒。取消走现有 `cancel`，由控制器收回到 RL 待命。语音端不写速度、关节目标、阻尼或电源状态。收回限时 2.5 秒，Core 取消限时 3 秒。超时或回报不匹配时终止连接，不重发。HMI 负责处理失联后的控制权和动作。
+- `request.completed` 只确认请求已处理。核对请求序号、动作和播放序号，收到 `interaction.FINISHED` 后重新累计反馈，再释放 HMI 并复查。29 个关节的最大绝对速度应不超过 0.5 rad/s，陀螺仪角速度模长不超过 0.2 rad/s，连续至少 200 ms。重复帧不计时，反馈超过 500 ms 失效，结束后最多等待 1.5 秒。这些是 PC 仿真的语音交接初值，未改运控保护参数。回执保留 `unverified`，关节和 IMU 数据无法证明手部到达指定位置。
+
+## 现场配置与用户服务
+
+在稳定的安装目录、运行 HMI 的普通用户下执行。准备设备版 `voicekitd` 和可长期使用的 Python 环境。下面的工具不启动服务，也不申请运动权限。
 
 ```bash
-python "$agent" --sim
+cd output/staging/share/humanoid_unitree_g1/omni_agent
+python g1_site.py init
 ```
 
-启用慢脑前设置 `LLM_API_KEY`，准备支持流式工具调用、上下文至少 32768 的兼容模型。启动器只向 Planner 子进程传递此密钥。下面两个变量分别是兼容 API 的基础地址和模型名。
+默认现场目录是 `~/.config/g1-agent`。重复初始化会保留已有的 `draft/`。可用 `--site` 指定其他用户私有目录。
+
+| 文件 | 用途 |
+| --- | --- |
+| `draft/voicekit.json` | 选择输入、输出设备和通道，校准增益。初值为单声道 16 kHz、xiaojin-v1、Silero、SenseVoice、Matcha。唤醒应答音增益 −18 dB。 |
+| `draft/robot.toml` | 现场唤醒词、快脑、慢脑和技能。唤醒词需匹配 VoiceKit 模型。 |
+| `draft/body.json` | 仅能禁用动作，如 `{"disabled":{"macarena":"空间不足"}}`。不能重映射动作或降低确认要求。 |
+| `secrets.env` | 可选的用户服务密钥文件，权限 0600。检查配置的终端也要设置对应环境变量。 |
 
 ```bash
-python "$agent" --sim --planner "$MODEL_BASE_URL" "$MODEL_NAME"
+python g1_site.py prepare
+python g1_site.py check
 ```
 
-按设备的唤醒词唤醒后说口令。可在动作中再次唤醒来打断。收音丢失时核心会取消进行中的动作。
-听到确认问题后回复“确认”或“不要”。先验证拒绝时没有下发动作，再验证确认和取消。播报“好的”只说明接到了请求。
+`prepare` 会按需联网准备应答音、判断模型及 VoiceKit 音频模型。已有资源时可直接运行 `check`。两步均可用 `--voicekitd` 指定设备版可执行文件。配置检查不测试麦克风、扬声器或远程推理。
 
-## 交权与反馈
+实机使用前，须先独立验证现场停止通道。按已验证的类型指定 `--stop-source estop` 或 `--stop-source remote`，该参数只用于声明。`g1_site.py install` 加上此参数会校验并生成 `g1-agent-voice.service` 和 `g1-agent.service`，原子切换 `current` 配置。用 `rollback` 和相同停止通道可切回 `previous`，只回退配置。工具不会启用、停止或重启用户服务。用户服务固定使用 `--real --listen`，需按本机环境管理用户会话和服务，授权仍须用同账号的 `g1_agent.py --real --unlock`。
 
-- 启动器从 `${XDG_STATE_HOME:-$HOME/.local/state}/humanoid-operator/g1/connection.json` 读取本机私有控制凭据。也可用 `--connection` 指向指定文件。使用受信任的本地文件，避免将令牌放入应用配置。目录和状态都要匹配所选环境。
-- 本体租约 2 秒。语音空闲时只观察 HMI，检测到其他持有者便结束会话。动作派发时单独申请 HMI 控制权并复核状态，持权时每约 200 ms 续租。默认 HMI 租约 1 秒。状态每约 50 ms 轮询，单次请求限时 400 ms，超过 500 ms 的快照禁止发起动作。
-- 本体唯一运动来源是有限交互动作。普通动作上限 30 秒，舞蹈 120 秒。HMI 的 `request.completed` 表示控制器已处理请求。运行时另行检查动作键、请求序号和播放序号，等 `interaction.FINISHED` 后释放控制权并复查。重复提交相同请求 ID 和内容只返回已有记录，`actions.list` 返回最近 32 条。运动效果为 `unverified`，仿真与实机均未通过此接口测量末端是否到位。
-- 取消通过 HMI 的 `cancel` 收回动作，保留原 RL 站立。取消等待上限 2.5 秒，核心取消超时为 3 秒。状态过期、命令失败或回执不匹配时终止连接，不重发。断连后由 HMI 的失权处理取消交互。停止回执只依据运控状态、动作和速度命令，无法证明物理静止。
-- 本体的独立 `stop` 连接与普通取消分开。收到停止、运动中失去本体租约或子进程异常时终止会话并保持锁存。许可文件位于 `${XDG_STATE_HOME:-$HOME/.local/state}/g1-agent/<环境>/unlocked`，启动前先消耗许可并同步目录，正常交还后才恢复。会话状态和凭据需由固定用户保管。
-- **实机尚待验收。** HMI 使用独占控制权，普通网页和手柄在语音动作期间不能强抢。实机入口 `--real` 要求用 `--stop-source` 声明现场已独立验证的 `estop` 或 `remote`。参数只作声明。上线前还需验证独立停止、断网与掉进程、音频设备、误唤醒、播报打断、板端时延和带保护的动作回归。未完成 Omni Agent 全套本体一致性与整机验收。
+**实机尚待验收。** 当前网页和 App 无法强抢语音持有的 HMI 控制权。上板还需验证独立停止、断连、实际音频、误唤醒、真实慢脑确认和取消、负载下的时延、收稳阈值及受保护的动作回归。导航和移动操作尚未接入。
 
 ## 离线测试
 
-在本目录用装有 aiohttp 的 Python 环境运行。测试用模拟 HMI 和临时套接字，无需连接机器人。安装 Omni Agent wheel 后还会用正式启动器验证文字和语音两套配置。
+在源码的本目录执行。安装上述 wheel 后会运行快脑、配置检查和严格的本体契约测试。契约测试用模拟 HMI 和临时套接字，按 [测试配置](tests/conformance.toml) 跳过数值参数、相对移动和定位，连续节点输出不适用。
 
 ```bash
 python -m unittest discover -s tests -v
