@@ -130,6 +130,76 @@ class Session(unittest.IsolatedAsyncioTestCase):
         self.body.switched_at -= 1
         await self.body.poll()
 
+    async def test_voice_prerequisite_holds_grant_without_dispatch(self):
+        self.walk()
+        self.op.registered = True
+        auth = dict(source="voice", grant=3, returning=False)
+        self.op.status.update(automation=auth)
+        await self.body.poll()
+        await self.submit()
+        await self.body.poll()
+        self.op.status["policy"] = "warmup"
+        auth["voice_prerequisite"] = "warmup"
+        self.body.last_renew -= 1
+        await self.body.poll()
+        self.assertTrue(self.body.authorized)
+        self.assertEqual(self.body.policy, "stand")
+        self.assertEqual([op for op, _ in self.op.calls], ["acquire", "policy", "renew"])
+        del auth["voice_prerequisite"]
+        self.op.status["policy"] = "sonic"
+        self.op.status["request"]["phase"] = "completed"
+        await self.body.poll()
+        self.body.switched_at -= 1
+        await self.body.poll()
+        self.assertEqual(self.op.calls[-1], ("interaction", {"action": "wave_high"}))
+
+    async def test_takeover_can_confirm_stop_on_non_voice_prerequisite(self):
+        self.walk()
+        self.op.registered = True
+        auth = dict(source="voice", grant=3, returning=False)
+        self.op.status.update(automation=auth)
+        await self.body.poll()
+        await self.submit()
+        await self.body.poll()
+        self.op.status.update(policy="warmup", owner="android", owns_control=False)
+        self.op.status["request"]["phase"] = "cancelled"
+        auth.update(source="manual", grant=0, returning=True)
+        await self.body.poll()
+        self.assertTrue(self.body.active)
+        auth["returning"] = False
+        self.op.status["velocity"]["vx"] = 0.1
+        await self.body.poll()
+        self.assertTrue(self.body.active)
+        self.op.status["velocity"]["vx"] = 0
+        await self.body.poll()
+        self.assertIsNone(self.body.active)
+        self.assertEqual(self.body.actions["wave-1"]["state"], "canceled")
+        self.assertTrue(self.body.state()["stopped"])
+        self.assertFalse(self.body.authorized)
+        self.op.status["owner"] = ""
+        self.assertFalse(self.body.can_start())
+        self.assertEqual([op for op, _ in self.op.calls], ["acquire", "policy"])
+
+    async def test_prerequisite_cannot_cover_another_switch(self):
+        self.walk()
+        self.op.registered = True
+        self.op.status.update(automation=dict(source="voice", grant=3, returning=False))
+        await self.body.poll()
+        await self.submit()
+        await self.body.poll()
+        self.op.status["policy"] = "warmup"
+        self.op.status["automation"]["voice_prerequisite"] = "warmup"
+        self.op.status["request"]["sequence"] += 1
+
+        async def withdraw(op, **args):
+            self.assertEqual(op, "voice_disarm")
+            self.op.status["automation"]["grant"] = 0
+
+        self.op.request = withdraw
+        await self.body.poll()
+        self.assertFalse(self.body.authorized)
+        self.assertEqual(self.op.status["automation"]["grant"], 0)
+
     async def test_wave_round_trip_keeps_one_lease_and_grant(self):
         self.walk()
         await self.submit()

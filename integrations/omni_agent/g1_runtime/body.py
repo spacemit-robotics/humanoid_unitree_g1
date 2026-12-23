@@ -117,7 +117,7 @@ class Body:
             issues=[issue] if issue else [],
             motion_ready=ready,
             blockers=[] if ready else [issue or ("等待收稳" if not self.op.settled else "动作未结束或未交权")],
-            stopped=self.op.idle and self.op.settled and not self.active and self.halted,
+            stopped=self.op.stopped and not self.active and self.halted,
             active_actions=[self.active["action_key"]] if self.active else [],
         )
 
@@ -327,18 +327,23 @@ class Body:
         if new_grant:
             self.disarm()
             self.grant = grant
-        if not self.active and self.op.idle and self.op.settled:
+        if not self.active and self.op.stopped:
             self.halted = True
-        if (self.active and self.switch_to and s["owns_control"] and self.authorized
-                and s["policy"] == self.switch_to and s["request"]["sequence"] == self.request_id
-                and s["request"]["operation"] == "policy" and s["request"]["phase"] in ("accepted", "completed")):
+        matching_switch = (
+            self.active and self.switch_to and s["owns_control"] and self.authorized
+            and s["request"]["sequence"] == self.request_id and s["request"]["operation"] == "policy"
+            and s["request"]["phase"] in ("accepted", "completed")
+        )
+        if matching_switch and s["policy"] == self.switch_to:
             self.policy = self.switch_to
-        if self.manual or s["policy"] != self.policy or self.op.issue() or (self.op.registered and not grant):
+        # Keep the original action catalog until the service reaches the destination.
+        unexpected = s["policy"] != self.policy and not (matching_switch and self.op.in_prerequisite)
+        if self.manual or unexpected or self.op.issue() or (self.op.registered and not grant):
             self.disarm()
             if self.active and not s["owns_control"]:
                 # The service owns cancellation after takeover. Do not send a second
                 # cancel or declare a failed stop while the controller blends out.
-                settled = self.op.idle and self.op.settled
+                settled = self.op.stopped
                 if self.op.registered and not settled and time.monotonic() < self.cancel_deadline:
                     self.changed()
                     return

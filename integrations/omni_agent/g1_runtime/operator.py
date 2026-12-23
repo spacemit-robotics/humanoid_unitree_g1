@@ -137,7 +137,15 @@ class Operator:
             raise Rejected("语音会话已失效，须重新连接")
         self.updated = time.monotonic()
 
-    def issue(self):
+    @property
+    def in_prerequisite(self):
+        s = self.status
+        auth = s.get("automation", {})
+        return (self.registered and s["owns_control"] and auth.get("source") == "voice" and auth.get("grant")
+                and auth.get("voice_prerequisite") == s["policy"] and s["request"]["operation"] == "policy"
+                and s["request"]["phase"] == "accepted")
+
+    def issue(self, *, require_voice_policy=True):
         s = self.status
         if s.get("automation", {}).get("returning"):
             return "正在平滑收回"
@@ -149,7 +157,8 @@ class Operator:
             return "运控状态过期"
         if s["fault"]["active"] or s["fault"]["latched"]:
             return "请在遥控端检查故障"
-        if s["state"] != "RL" or not any(self.targets(s["policy"])):
+        if s["state"] != "RL" or (require_voice_policy and not self.in_prerequisite
+                                  and not any(self.targets(s["policy"]))):
             return "请先进入支持语音动作的运控"
         if s["planner"]["phase"] != "IDLE":
             return "请先停止步态规划器"
@@ -161,13 +170,21 @@ class Operator:
             return "请先停稳并确认速度归零"
         return self.feedback_issue()
 
-    @property
-    def idle(self):
+    def _idle(self, *, require_voice_policy):
         return (
-            not self.issue()
+            not self.issue(require_voice_policy=require_voice_policy)
             and self.status["request"]["phase"] != "accepted"
             and self.status["interaction"]["phase"] in ("IDLE", "FINISHED", "REJECTED")
         )
+
+    @property
+    def idle(self):
+        return self._idle(require_voice_policy=True)
+
+    @property
+    def stopped(self):
+        # Manual takeover can leave the robot on a policy with no voice actions.
+        return self._idle(require_voice_policy=False) and self.settled
 
     def actions(self, name=None):
         for policy in self.catalog["policies"]:
