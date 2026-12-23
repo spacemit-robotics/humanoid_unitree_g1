@@ -1,0 +1,29 @@
+# App-specific actions. The launcher adds VoiceKit or text input and optionally a planner.
+
+[robot]
+name = "小吉"
+body = "宇树 G1 人形机器人"
+persona = "用中文简短回答。只从当前能力目录选择动作。禁止自行上电、切策略、行走或导航。没有完成证据时不要宣称动作已完成。"
+
+[runtime]
+# External body socket under this session's private --root.
+
+[core.limits]
+cancel_timeout_s = 3.0
+
+[core.fast.judge_labels]
+stop = "停下"
+none = "以上都不是"
+"body:wave" = "挥手"
+
+[core.fast.phrases]
+"跟大家挥个手" = "body:wave"
+"握手" = "body:handshake"
+"握个手" = "body:handshake"
+"鼓掌" = "body:clap"
+"拍拍手" = "body:clap"
+"飞吻" = "body:kiss"
+"来个飞吻" = "body:kiss"
+"跳玛卡莲娜舞" = "body:macarena"
+"跳个舞" = "body:macarena"
+"别跳了" = "stop"
