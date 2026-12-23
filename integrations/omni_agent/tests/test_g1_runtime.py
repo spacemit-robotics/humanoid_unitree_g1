@@ -17,23 +17,29 @@ import g1_site
 from g1_runtime.body import Body, Refusal
 from g1_runtime.catalog import ACTIONS, PROFILE, descriptor, exclusions
 from g1_runtime.interlock import StopRecord
-from g1_runtime.operator import Rejected
+from g1_runtime.operator import MotionNotReady, Rejected
 from g1_runtime.server import Server, local_command, local_control, operator_stop
 from test_voice_actions import SimulatedHmi
 
 
 @unittest.skipUnless(find_spec("omni_agent"), "requires the SDK Omni Agent wheel")
 class Phrases(unittest.TestCase):
-    def test_routing(self):
+    def setUp(self):
+        from g1_core import build_core
         from robot_brain.catalog import from_body
-        from robot_brain.fast import FastBrain
 
-        fast = tomllib.loads(PROFILE.with_name("robot.toml").read_text())["core"]["fast"]
-        caps = [from_body(descriptor(name)) for name in ACTIONS]
-        catalog = SimpleNamespace(items={cap.id: cap for cap in caps})
-        brain = FastBrain(catalog, labels=fast["judge_labels"], phrases=fast["phrases"],
-                          misheard=fast["misheard"], beyond=fast["beyond"], exact=fast["exact"],
-                          replies=fast["replies"], confirm_phrases=fast["confirm_phrases"])
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        root = Path(folder.name)
+        args = SimpleNamespace(text=False, voice_socket=root / "voice.sock", planner=None, stop_source=None)
+        (root / "robot.toml").write_text(g1_agent.configuration(args))
+        self.core = build_core(root)
+        for name in ACTIONS:
+            cap = from_body(descriptor(name))
+            self.core.catalog.items[cap.id] = cap
+
+    def test_routing(self):
+        brain = self.core.fast
         for phrase, name in [
             ("握手", "handshake"), ("胸前挥手", "wave_chest"), ("挥手鼓掌飞吻", "greeting"),
             ("长鼓掌", "clap_long"), ("慢走", "slow_walk"), ("走路", "walk"), ("待命", "standby"),
@@ -47,17 +53,19 @@ class Phrases(unittest.TestCase):
             self.assertEqual(brain.decide(phrase).kind, "slow", phrase)
         for online in (False, True):
             brain.judge = SimpleNamespace(ready=online)
-            self.assertEqual(brain.decide("跳个舞").kind, "reply")
+            self.assertEqual(brain.decide("跳个舞").kind, "slow")
             self.assertFalse(brain.dismisses("待命"))
-            for phrase in ("律动二", "律动3", "律动四", "扭扭舞", "樱花胜利摇摆"):
-                self.assertEqual(brain.decide(phrase).kind, "confirm")
+            self.assertTrue(brain.dismisses("退下"))
+            for phrase in ("律动二", "律动3", "律动四", "扭扭舞", "樱花胜利摇摆", "樱花摇摆"):
+                self.assertEqual(brain.decide(phrase).kind, "slow", phrase)
             for phrase in ("停下", "别动", "别跳了", "亭下"):
                 self.assertEqual(brain.decide(phrase).kind, "stop", phrase)
             for phrase in ("鼓掌再挥手", "拍手再挥手", "跳个舞再挥挥手", "握个手再挥手",
                            "去厨房挥手", "去会议室跟大家挥手", "拿个杯子挥挥手", "不要挥手",
                            "不挥手", "我不想让你挥手", "我没叫你挥手", "我在教你挥手", "我说挥手你就挥手",
                            "她教你招招手", "谢谢你", "唱首歌", "不需要打招呼",
-                           "你会挥手吗", "先挥手再鼓掌", "向前走一米", "左转九十度", "街舞", "行走转身", "低姿前进"):
+                           "你会挥手吗", "先挥手再鼓掌", "向前走一米", "左转九十度", "街舞", "行走转身", "低姿前进",
+                           "查尔斯顿 2", "迪斯科摇摆", "玛卡莲娜舞", "复古扭步"):
                 self.assertEqual(brain.decide(phrase).kind, "slow", phrase)
 
     def test_entire_site_inventory(self):
@@ -66,9 +74,41 @@ class Phrases(unittest.TestCase):
         elevated = {f"body:{k}" for k, v in ACTIONS.items() if "confirm" in v}
         self.assertEqual((len(direct), len(elevated)), (25, 5))
         self.assertEqual(set(fast["judge_labels"]), direct | {"stop", "none"})
-        self.assertEqual(set(fast["phrases"].values()), direct | {"stop"})
-        self.assertEqual(set(fast["confirm_phrases"].values()), elevated)
-        self.assertEqual(fast["replies"]["跳个舞"], "想跳哪支？")
+        brain = self.core.fast
+        self.assertEqual(len(brain.phrases), 150)
+        self.assertEqual(set(brain.phrases.values()), direct | {"stop"})
+        for phrase, target in brain.phrases.items():
+            with self.subTest(phrase=phrase):
+                self.assertFalse(brain.dismisses(phrase))
+                decision = brain.decide(phrase + "。")
+                if target == "stop":
+                    self.assertEqual(decision.kind, "stop")
+                else:
+                    self.assertEqual(decision.kind, "act")
+                    self.assertEqual([m.cap.id for m in decision.matches], [target])
+        for cap_id in elevated:
+            cap = self.core.catalog.get(cap_id)
+            self.assertEqual(self.core.authority.check("fast", cap).verdict, "deny")
+            self.assertEqual(self.core.authority.check("planner", cap).verdict, "confirm")
+
+    def test_judge_failure_cannot_enable_partial_matches(self):
+        brain = self.core.fast
+        for phrase in ("想看一下胸前挥手", "挥手鼓掌飞吻一下"):
+            self.assertEqual(brain.decide(phrase).kind, "slow")
+            brain.judge = SimpleNamespace(ready=True)
+            decision = brain.decide(phrase)
+            self.assertEqual(decision.kind, "ask")
+            self.assertEqual(brain.fallback(decision, "timeout").kind, "slow")
+            brain.judge = None
+
+    def test_invalid_site_overrides(self):
+        from g1_core import vocabulary
+
+        for phrases, misheard in [({"热舞": "body:twist"}, {}), ({"演示": "body:unknown"}, {}),
+                                  ({"握手": "body:wave", "握手。": "body:kiss"}, {}),
+                                  ({}, {"挥手": "停下"})]:
+            with self.assertRaises(ValueError):
+                vocabulary(SimpleNamespace(phrases=phrases, misheard=misheard))
 
     @unittest.skipUnless(find_spec("yaml"), "requires PyYAML")
     def test_hmi_and_body_have_the_same_allowlist(self):
@@ -129,6 +169,37 @@ class Session(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.op.calls[-1][0], "policy")
         self.body.switched_at -= 1
         await self.body.poll()
+
+    async def test_playback_refusal_after_switch_withdraws_without_replaying(self):
+        self.walk()
+        self.op.registered = True
+        auth = dict(source="voice", grant=8, returning=False)
+        self.op.status.update(automation=auth)
+        await self.body.poll()
+        await self.submit()
+        await self.body.poll()
+        calls = []
+
+        async def veto(op, **args):
+            calls.append(op)
+            if op == "interaction":
+                raise MotionNotReady("interaction: not_ready")
+            self.assertEqual(op, "voice_disarm")
+            self.op.status.update(owns_control=False, owner="")
+            auth.update(grant=0, returning=True, source="none")
+
+        self.op.request = veto
+        await self.switched("sonic")
+        self.assertFalse(self.body.authorized)
+        await self.body.poll()
+        self.assertEqual(self.body.active["state"], "canceling")
+        auth.update(returning=False)
+        await self.body.poll()
+        self.assertIsNone(self.body.active)
+        self.assertEqual(self.body.actions["wave-1"]["state"], "canceled")
+        self.assertTrue(self.body.halted)
+        self.assertIsNone(self.body.latch)
+        self.assertEqual(calls, ["interaction", "voice_disarm"])
 
     async def test_voice_prerequisite_holds_grant_without_dispatch(self):
         self.walk()

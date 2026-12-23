@@ -14,6 +14,10 @@ class Rejected(Exception):
     """An explicit refusal. A timeout instead tears down the session without replay."""
 
 
+class MotionNotReady(Rejected):
+    """The operator explicitly refused a policy change or playback before accepting it."""
+
+
 class Operator:
     def __init__(self, ws, environment):
         self.ws = ws
@@ -127,6 +131,8 @@ class Operator:
                 if msg.get("id") != self.sequence:
                     raise ConnectionError("operator request mismatch")
                 if msg["ok"] is not True:
+                    if op in ("interaction", "policy") and msg["code"] == "not_ready":
+                        raise MotionNotReady(f"{op}: {msg['code']} ({msg.get('message', '')})")
                     raise Rejected(f"{op}: {msg['code']}")
                 return msg["data"]
 

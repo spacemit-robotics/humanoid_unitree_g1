@@ -3,12 +3,13 @@
 """One body/1 motion at a time. Only poll() talks to operator_service."""
 
 import asyncio
+import logging
 import secrets
 import time
 from datetime import datetime, timezone
 
 from .catalog import ACTIONS, descriptor
-from .operator import Rejected
+from .operator import MotionNotReady, Rejected
 
 TTL = 2.0
 
@@ -379,6 +380,14 @@ class Body:
                 await self.op.refresh()
                 if not self.op.status["owns_control"] and not self.op.status["automation"]["grant"]:
                     self.disarm()
+                    return
+                if (isinstance(error, MotionNotReady) and self.op.status["owns_control"]
+                        and self.grant and self.op.status["automation"]["grant"] == self.grant):
+                    # A fresh controller sample can veto a switch or playback after our last snapshot.
+                    # Withdraw this grant. The regular disarm path waits for release and quiet feedback.
+                    logging.warning("Voice motion rejected, withdrawing grant: %s", error)
+                    self.disarm()
+                    await self.op.request("voice_disarm")
                     return
             if not self.latch:
                 raise

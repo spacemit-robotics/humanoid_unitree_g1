@@ -17,11 +17,10 @@ cancel_timeout_s = 3.0
 planner_offline = "这句没听明白，请再说一遍。"
 
 [core.fast]
-# Motion names are whole utterances. Avoid substring matches on different gestures.
-exact = true
+# Additional G1 spellings that conflict with the built-in grammar live in g1_core.py.
 judge_intent_threshold = 0.99
 beyond = ["再", "接下来", "同时", "一起", "并且", "去", "到", "导航", "移动", "往", "退", "走",
-          "转", "公里", "米", "度", "拿", "抓", "搬", "跳", "舞", "律动", "胜利摇摆", "玛卡莲娜", "复古扭步",
+          "转", "公里", "米", "度", "拿", "抓", "搬", "跳", "舞", "律动", "樱花", "胜利摇摆", "玛卡莲娜", "查尔斯顿", "迪斯科", "复古扭步",
           "低姿", "不", "别", "没", "禁止", "莫", "甭", "无须", "等会", "稍等", "说", "教",
           "今天", "下次", "以后", "打算", "学", "喜欢", "看到", "看见", "以为", "模仿", "记得", "听到",
           "你好", "谢谢", "唱", "故事", "拍照", "拥抱", "坐", "抱", "比心", "上电", "掉电", "复位"]
@@ -59,18 +58,10 @@ beyond = ["再", "接下来", "同时", "一起", "并且", "去", "到", "导�
 "亭下" = "停下"
 
 [core.fast.phrases]
-"高举挥手" = "body:wave"
-"挥手" = "body:wave"
-"挥挥手" = "body:wave"
 "挥个手" = "body:wave"
-"打招呼" = "body:wave"
-"打个招呼" = "body:wave"
 "跟大家挥个手" = "body:wave"
-"给大家挥挥手" = "body:wave"
 "给我挥个手" = "body:wave"
 "举高手挥一挥" = "body:wave"
-"挥手打招呼" = "body:wave"
-"招招手" = "body:wave"
 "鼓掌" = "body:clap"
 "短鼓掌" = "body:clap"
 "鼓个掌" = "body:clap"
@@ -101,12 +92,6 @@ beyond = ["再", "接下来", "同时", "一起", "并且", "去", "到", "导�
 "和我握握手" = "body:handshake"
 "握个手吧" = "body:handshake"
 "和我握个手" = "body:handshake"
-"胸前挥手" = "body:wave_chest"
-"在胸前挥挥手" = "body:wave_chest"
-"胸前挥挥手" = "body:wave_chest"
-"在胸前挥手" = "body:wave_chest"
-"胸口挥手" = "body:wave_chest"
-"胸前招手" = "body:wave_chest"
 "长鼓掌" = "body:clap_long"
 "长版鼓掌" = "body:clap_long"
 "来个长鼓掌" = "body:clap_long"
@@ -114,10 +99,6 @@ beyond = ["再", "接下来", "同时", "一起", "并且", "去", "到", "导�
 "鼓掌久一点" = "body:clap_long"
 "鼓掌长一点" = "body:clap_long"
 "长鼓掌一次" = "body:clap_long"
-"挥手鼓掌飞吻" = "body:greeting"
-"挥挥手鼓掌飞吻" = "body:greeting"
-"挥手鼓掌送飞吻" = "body:greeting"
-"挥手鼓掌加飞吻" = "body:greeting"
 "指向" = "body:point"
 "指一下" = "body:point"
 "指一指" = "body:point"
@@ -142,10 +123,6 @@ beyond = ["再", "接下来", "同时", "一起", "并且", "去", "到", "导�
 "双手抬到胸前" = "body:chest_raise"
 "胸前抬手三秒" = "body:chest_raise"
 "右臂前伸" = "body:reach_right"
-"右手向前伸" = "body:reach_right"
-"右臂向前伸" = "body:reach_right"
-"向前伸右手" = "body:reach_right"
-"把右手往前伸" = "body:reach_right"
 "举臂" = "body:raise_arm"
 "举起手臂" = "body:raise_arm"
 "举起胳膊" = "body:raise_arm"
@@ -155,17 +132,14 @@ beyond = ["再", "接下来", "同时", "一起", "并且", "去", "到", "导�
 "高抬双手" = "body:raise_hands"
 "举起双手" = "body:raise_hands"
 "双手举高" = "body:raise_hands"
-"双手举起来" = "body:raise_hands"
 "把两只手举高" = "body:raise_hands"
 "高举双手" = "body:raise_hands"
-"叉腰站立" = "body:akimbo"
 "叉腰" = "body:akimbo"
 "双手叉腰" = "body:akimbo"
 "叉腰站好" = "body:akimbo"
 "前倾站姿" = "body:lean"
 "身体前倾" = "body:lean"
 "做个前倾站姿" = "body:lean"
-"前倾站立" = "body:lean"
 "侧倾俯身" = "body:side_bend"
 "侧身俯下" = "body:side_bend"
 "做个侧倾俯身" = "body:side_bend"
@@ -179,11 +153,9 @@ beyond = ["再", "接下来", "同时", "一起", "并且", "去", "到", "导�
 "错步护头" = "body:guard"
 "做个错步护头" = "body:guard"
 "错步保护头部" = "body:guard"
-"平稳站立" = "body:standing"
 "平稳站好" = "body:standing"
 "稳稳站好" = "body:standing"
 "站稳" = "body:standing"
-"待命" = "body:standby"
 "保持待命" = "body:standby"
 "进入待命" = "body:standby"
 "做待命动作" = "body:standby"
@@ -210,48 +182,14 @@ beyond = ["再", "接下来", "同时", "一起", "并且", "去", "到", "导�
 "动作停下" = "stop"
 "结束动作" = "stop"
 
-[core.fast.confirm_phrases]
-"律动二" = "body:rhythm_2"
-"律动2" = "body:rhythm_2"
-"跳律动二" = "body:rhythm_2"
-"跳律动2" = "body:rhythm_2"
-"来个律动二" = "body:rhythm_2"
-"来个律动2" = "body:rhythm_2"
-"律动三" = "body:rhythm_3"
-"律动3" = "body:rhythm_3"
-"跳律动三" = "body:rhythm_3"
-"跳律动3" = "body:rhythm_3"
-"来个律动三" = "body:rhythm_3"
-"来个律动3" = "body:rhythm_3"
-"律动四" = "body:rhythm_4"
-"律动4" = "body:rhythm_4"
-"跳律动四" = "body:rhythm_4"
-"跳律动4" = "body:rhythm_4"
-"来个律动四" = "body:rhythm_4"
-"来个律动4" = "body:rhythm_4"
-"扭扭舞" = "body:twist"
-"跳扭扭舞" = "body:twist"
-"跳个扭扭舞" = "body:twist"
-"来个扭扭舞" = "body:twist"
-"樱花胜利摇摆" = "body:sakura"
-"跳樱花胜利摇摆" = "body:sakura"
-"樱花摇摆" = "body:sakura"
-"来个樱花胜利摇摆" = "body:sakura"
-
-[core.fast.replies]
-"跳舞" = "想跳哪支？"
-"跳个舞" = "想跳哪支？"
-"跳支舞" = "想跳哪支？"
-"来段舞蹈" = "想跳哪支？"
-"跳支舞吧" = "想跳哪支？"
-"表演一个舞蹈" = "想跳哪支？"
-"跳个舞给我看" = "想跳哪支？"
-"给我跳个舞" = "想跳哪支？"
-"给客人跳一段舞" = "想跳哪支？"
-"跳一段舞" = "想跳哪支？"
-"来段热舞" = "想跳哪支？"
-"来个舞蹈" = "想跳哪支？"
-"来个舞" = "想跳哪支？"
+[[planner.skills]]
+name = "点舞与确认"
+when = "用户要求跳舞、只说了舞名或回答想跳哪支"
+steps = """
+只说“跳个舞”等泛指请求时，用 ask 追问“想跳哪支？”，不要选择或提议动作。
+只接受用户明确点名的舞蹈。律动二、律动三、律动四、扭扭舞和樱花胜利摇摆均须通过 propose 提议对应的一项能力，
+由核心请求确认。不要自行把点名、追问的回答或过去的同意当成动作确认。拒绝、超时或取消后结束任务。
+未开放的舞蹈不要替换成别的动作。"""
 
 [[planner.skills]]
 name = "依次表演"

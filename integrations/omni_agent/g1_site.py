@@ -67,6 +67,8 @@ def wake_ack(path, prepare):
 
 
 def validate(folder, daemon, source, prepare=False):
+    from g1_core import build_core
+
     exclusions(folder / "body.json")
     voice = json.loads((folder / "voicekit.json").read_text())
     user = pwd.getpwuid(os.getuid()).pw_name
@@ -90,6 +92,7 @@ def validate(folder, daemon, source, prepare=False):
     with tempfile.TemporaryDirectory() as temporary:
         cfg = Path(temporary) / "robot.toml"
         cfg.write_text(content)
+        build_core(Path(temporary))
         subprocess.run([sys.executable, "-m", "omni_agent", "--root", temporary, "check", "--config", cfg], check=True)
     ack = voice["audio"].get("wake_ack")
     if ack:

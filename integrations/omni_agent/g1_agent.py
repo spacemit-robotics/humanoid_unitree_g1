@@ -98,19 +98,11 @@ async def run_agent(root, args, operator):
             if role != "planner":
                 for key in ("LLM_API_KEY", (planner or {}).get("api_key_env", "LLM_API_KEY")):
                     env.pop(key, None)
-            process = await asyncio.create_subprocess_exec(
-                sys.executable,
-                "-m",
-                "omni_agent",
-                "--root",
-                str(root),
-                "run",
-                role,
-                "--config",
-                str(cfg),
-                env=env,
-                start_new_session=True,
-            )
+            if role == "core":
+                command = [sys.executable, str(PROFILE.with_name("g1_core.py")), str(root)]
+            else:
+                command = [sys.executable, "-m", "omni_agent", "--root", str(root), "run", role, "--config", str(cfg)]
+            process = await asyncio.create_subprocess_exec(*command, env=env, start_new_session=True)
             children.append(process)
         print(f"G1 {args.environment} / {body.policy} · Ctrl+C 退出语音并交还控制权", flush=True)
         if args.text:
