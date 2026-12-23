@@ -183,7 +183,10 @@ int main(int argc, char **argv) {
         command.actuation_mode = WHOLE_BODY_ACTUATION_HYBRID;
         for (size_t i = 0; i < 29; ++i)
             command.kd[i] = yaml["behavior_manager"]["damp_kd"][i].as<double>();
-        Replay(config, command, samples, true, false);
+        // The recorded host PD torques were produced with the original roll and pitch gains.
+        auto recorded_command = command;
+        recorded_command.kd[13] = recorded_command.kd[14] = 2.4;
+        Replay(config, recorded_command, samples, true, false);
         Replay(config, command, samples, false, false);
         Replay(config, command, samples, false, true);
         std::cout << "PASS: recorded-feedback/codec regression only; no devices or physical dynamics\n";
