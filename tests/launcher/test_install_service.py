@@ -13,6 +13,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+import yaml
+
 PACKAGE = Path(__file__).resolve().parents[2]
 SPEC = importlib.util.spec_from_file_location("install_g1_service", PACKAGE / "scripts/install_g1_service.py")
 INSTALLER = importlib.util.module_from_spec(SPEC)
@@ -37,6 +39,13 @@ class ServiceTest(unittest.TestCase):
         share.mkdir(parents=True)
         shutil.copy2(PACKAGE / "services/g1.service.in", share)
         shutil.copy2(PACKAGE / "services/70-g1-gamepad-rumble.rules", share)
+
+    def test_hotspot_profile(self):
+        config = yaml.safe_load((PACKAGE / "config/g1.yaml").read_text(encoding="utf-8"))
+        operator = config["operator_service"]
+        self.assertEqual(operator["hotspot_profile_name"], "SpacemiT-G1-AP")
+        self.assertNotIn("hotspot_profile_uuid", operator)
+        self.assertEqual(operator["bind_address"], "127.0.0.1")
 
     def test_render_service(self):
         unit = INSTALLER.render_service(self.root, self.user, "0.0.0.0", "http://192.0.2.10:8766/")
