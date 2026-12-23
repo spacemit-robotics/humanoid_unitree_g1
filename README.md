@@ -199,6 +199,7 @@ run_g1.sh --real --tui
 - [耦合标定](resources/kinematics/README.md)：腰踝数据格式、关节顺序与映射接口。
 - [手柄操作](docs/gamepad.md)：按键绑定、长按、控制权与震动。
 - [手机遥控](docs/phone_teleop.md)：网页入口、按键、双摇杆与速度配置。
+- [动作预览](docs/action_previews.md) 介绍网页和 App 共用的动作清单、视频生成与校验。
 - [提示音](docs/audio_prompts.md)：事件、播报内容与播放配置。
 - [手臂动作接口](resources/arm_interactions/README.md)：可选上身轨迹格式；默认策略不挂载此目录。
 - [启动器与开机服务](tests/launcher/README.md)：安装参数、服务状态与调度配置。
