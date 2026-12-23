@@ -31,7 +31,7 @@ void TestStartup(const std::string &root, bool suspended, int interrupt = 0) {
     manager.Init();
     auto sensor = robot_base::RobotData::Create(29);
     sensor.environment = robot_base::RuntimeEnvironment::REAL;
-    auto tick = [&](int key, uint64_t sequence = 0) {
+    auto tick = [&](int key, uint32_t sequence = 0) {
         robot_base::Command command;
         command.key = key;
         command.seat_request_sequence = sequence;
@@ -42,7 +42,7 @@ void TestStartup(const std::string &root, bool suspended, int interrupt = 0) {
         if (manager.CurrentFault().latched || manager.GetOutput().enable != (manager.CurrentState() != State::POWER_OFF))
             throw std::runtime_error("unexpected fault or actuation");
     };
-    auto step = [&](int key, State expected, uint64_t sequence = 0) {
+    auto step = [&](int key, State expected, uint32_t sequence = 0) {
         tick(key, sequence);
         if (manager.CurrentState() != expected) throw std::runtime_error("unexpected seat state");
     };
@@ -115,6 +115,13 @@ void TestStartup(const std::string &root, bool suspended, int interrupt = 0) {
     // Readiness is also queried directly by SDK clients between control ticks.
     step(0, State::POWER_OFF);
     if (!manager.SeatReady()) throw std::runtime_error("healthy seat feedback rejected");
+    // The first copy of a cancelled request may arrive after its release.
+    step(0, State::POWER_OFF, UINT32_MAX);
+    step(1, State::POWER_OFF, UINT32_MAX);
+    manager.ObserveSeatRelease(1);  // Same receive batch, across counter wrap.
+    step(1, State::POWER_OFF, 1);
+    step(1, State::POWER_OFF, UINT32_MAX);
+    if (!manager.SeatReady()) throw std::runtime_error("late copies blocked a fresh request");
     auto wrong = robot_base::RobotData::Create(28);
     wrong.environment = sensor.environment;
     manager.SetSensorData(wrong);
@@ -143,9 +150,11 @@ void TestStartup(const std::string &root, bool suspended, int interrupt = 0) {
     manager.Step(0.002f, 0.02f);
     if (manager.GetOutput().enable || manager.CurrentState() != State::POWER_OFF)
         throw std::runtime_error("stale feedback allowed power-up");
-    step(0, State::POWER_OFF);
+    step(0, State::POWER_OFF, 9);
+    if (manager.SeatReady()) throw std::runtime_error("older release cleared the current refusal");
+    step(0, State::POWER_OFF, 10);
     if (!manager.SeatReady()) throw std::runtime_error("fresh feedback did not restore readiness");
-    step(1, State::POWER_OFF, 10);  // Late copy of the refused request after release.
+    for (int i = 0; i < 10; ++i) step(1, State::POWER_OFF, 10);
     // Out-of-range starts stay disabled, including a stale request after repositioning.
     for (const auto &tilt : {std::array<double, 2>{0, -1.01}, {0, 0.71}, {0.71, 0}}) {
         sensor.rpy = {tilt[0], tilt[1], 0};
