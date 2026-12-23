@@ -3,8 +3,11 @@
 # Each row contains seconds followed by 29 position targets (radians).
 # Only leg joint feedback and IMU are used to check posture. The operator positions the seat.
 rl_entry_duration: 0.08
-# Maximum rearward pelvis pitch compensation (rad) for initial seated HOME only.
-recovery_hip_margin: 0.10
+# Manual adjustment from POWER_OFF only. Forward pitch and roll keep the normal limits.
+damp_max_rear_pitch: 1.0
+# Initial HOME only (rad). Keep the nominal seated posture check before rising.
+recovery_tilt_limits: [0.42, 0.67]  # absolute roll and pitch
+recovery_hip_margin: 0.20          # maximum compensation for rearward pelvis pitch
 hip_pitch_joints: [left_hip_pitch_joint, right_hip_pitch_joint]
 knee_joints: [left_knee_joint, right_knee_joint]
 initial: [-1.251809, 0, 0, 1.766233, -0.514424, 0, -1.251809, 0, 0, 1.766233, -0.514424, 0, 0, 0, 0.01, -0.25, 0.33, 0, 0.55, 0, 0, 0, -0.25, -0.33, 0, 0.55, 0, 0, 0]
