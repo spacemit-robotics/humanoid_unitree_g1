@@ -12,7 +12,7 @@ Unitree G1 人形机器人应用包，29 自由度（腿 12 + 腰 3 + 臂 14）�
 - sim2sim 跨机推理（PC 仿真 + K3 板卡 RL 推理），支持 SHM 与 UDP 通信。
 - 单机一键启动、开机服务，以及 TUI、网页和手柄遥控。
 - 通过 YAML 配置运控模式、模式内动作和运行中的策略交接。
-- 可选的 [Omni Agent 语音动作](integrations/omni_agent/README.md) 支持常驻对话和本机授权。SONIC 和 SuperMimic 复用原有交互动作及取消接口。默认不启动。
+- 可选的 [Omni Agent 语音动作](integrations/omni_agent/README.md) 支持常驻对话、网页或本机授权，以及人工接管。与导航速度桥共用操作服务的控制权。SONIC 和 SuperMimic 复用原有交互动作及取消接口。默认不启动。
 
 | 显示名称 | 策略键 | 执行方式 |
 | --- | --- | --- |

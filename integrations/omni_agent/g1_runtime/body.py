@@ -24,6 +24,8 @@ class Refusal(Exception):
 class Body:
     def __init__(self, operator, *, planner=False, disabled=None, authorized=True, record=None):
         self.op = operator
+        self.control_lock = asyncio.Lock()
+        self.grant = 0
         self.policy = operator.status["policy"]
         self.planner = planner
         self.disabled = disabled or {}
@@ -92,6 +94,11 @@ class Body:
     def manual(self):
         return bool(self.op.status["owner"]) and not self.op.status["owns_control"]
 
+    def ownership_reason(self):
+        if self.op.status.get("automation", {}).get("source") == "navigation":
+            return "导航控制中"
+        return "人工遥控中" if self.manual else "仅对话，等待操作员授权"
+
     def state(self):
         issue = self.op.issue()
         owner = self.authorized and not self.latch and not self.manual
@@ -104,7 +111,7 @@ class Body:
             lease=dict(held=self.holder is not None, remaining_s=max(0, self.deadline - time.monotonic())),
             latch=self.latch or dict(latched=False, reason=None, since=None),
             owned=owner,
-            ownership_reason=None if owner else ("人工遥控中" if self.manual else "仅对话，等待操作员授权"),
+            ownership_reason=None if owner else self.ownership_reason(),
             ready=not issue,
             issues=[issue] if issue else [],
             motion_ready=ready,
@@ -277,7 +284,31 @@ class Body:
         self.changed()
         self.emit("action.end", a.copy())
 
+    async def authorize(self, enable):
+        """Local CLI and web use the same grant. Never run two concurrent HMI receives."""
+        async with self.control_lock:
+            if not self.op.registered:
+                if enable:
+                    self.arm()
+                else:
+                    self.disarm()
+                return
+            if enable:
+                if self.latch or self.active or not self.halted or not self.can_start():
+                    raise Rejected("请在当前策略下站稳并交权后再授权")
+                await self.op.grant()
+            else:
+                self.disarm()
+                await self.op.request("voice_disarm")
+            await self._poll()
+            if enable and not self.authorized:
+                raise Rejected("未确认运动授权")
+
     async def poll(self):
+        async with self.control_lock:
+            await self._poll()
+
+    async def _poll(self):
         """Serialize HMI writes, while the independent stop connection can revoke at any await."""
         try:
             await self.op.refresh()
@@ -288,12 +319,33 @@ class Body:
             raise
         self.expire()
         s = self.op.status
-        if self.manual or s["policy"] != self.policy or self.op.issue():
+        grant = s["automation"]["grant"] if self.op.registered else self.grant
+        new_grant = grant != self.grant
+        if new_grant:
+            self.disarm()
+            self.grant = grant
+        if not self.active and self.op.idle and self.op.settled:
+            self.halted = True
+        if self.manual or s["policy"] != self.policy or self.op.issue() or (self.op.registered and not grant):
             self.disarm()
             if self.active and not s["owns_control"]:
-                self.finish("canceled", "ownership_lost", self.op.idle)
+                # The service owns cancellation after takeover. Do not send a second
+                # cancel or declare a failed stop while the controller blends out.
+                settled = self.op.idle and self.op.settled
+                if self.op.registered and not settled and time.monotonic() < self.cancel_deadline:
+                    self.changed()
+                    return
+                self.finish("canceled", self.cancel_code or "ownership_lost", settled)
             if not self.active:
                 self.policy = s["policy"]
+        if grant and not self.authorized:
+            if new_grant and not self.latch and not self.active and self.halted and self.can_start():
+                self.arm()
+            else:
+                await self.op.request("voice_disarm")
+                # Disarm already starts the HMI return. Never advance or renew
+                # based on the pre-disarm snapshot, including during --stop.
+                return
         caps = self.capabilities()
         if caps != self.caps:
             self.caps = caps
@@ -307,7 +359,13 @@ class Body:
                 await self._start(name)
             else:
                 await self._advance(name)
-        except (Rejected, OSError):
+        except (Rejected, OSError) as error:
+            if self.op.registered and isinstance(error, Rejected) and self.active:
+                # Takeover may race any RPC after our last status snapshot.
+                await self.op.refresh()
+                if not self.op.status["owns_control"] and not self.op.status["automation"]["grant"]:
+                    self.disarm()
+                    return
             if not self.latch:
                 raise
             # Keep the stop channel alive long enough to deliver a negative receipt.
@@ -385,9 +443,18 @@ class Body:
                 if time.monotonic() - self.returned_at >= 1.5:
                     raise Rejected("收到动作结束，但未确认关节和 IMU 收稳")
             elif self.cancel_code and not self.cancel_sent:
+                try:
+                    reply = await self.op.request("cancel")
+                except Rejected:
+                    # Natural completion can win the race with cancel. Check the
+                    # exact playback sequence again before reporting any success.
+                    await self.op.refresh()
+                    current = self.op.status["interaction"]
+                    if current["phase"] == "FINISHED" and current["sequence"] == self.motion_id:
+                        return
+                    raise
                 self.previous = self.motion_id
                 self.motion_id = None
-                reply = await self.op.request("cancel")
                 self.request_id = reply["request"]["sequence"]
                 self.cancel_sent = True
             elif not self.cancel_code:

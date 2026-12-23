@@ -68,7 +68,10 @@ async def run_agent(root, args, operator):
     planner = site.get("planner", {}).get("model")
     judge = site.get("plugins", {}).get("judge")
     body = Body(operator, planner=bool(planner), disabled=exclusions(args.body),
-                authorized=not args.listen, record=StopRecord(root))
+                authorized=False, record=StopRecord(root))
+    await operator.register()
+    if not args.listen:
+        await body.authorize(True)
     transport = Server(body)
     server = await asyncio.start_unix_server(transport.serve, path=run / "body.sock")
     children = []

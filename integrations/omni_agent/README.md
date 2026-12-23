@@ -1,6 +1,6 @@
 # G1 语音动作
 
-推荐用 `--listen` 启动。操作员仍可遥控，语音端只对话。要执行动作，先让 G1 在 SONIC 或 SuperMimic 下站稳、释放遥控权，再在本机授权。编译 G1 不会自动启用服务。
+推荐用 `--listen` 启动。操作员仍可遥控，语音端只对话。要执行动作，先让 G1 在 SONIC 或 SuperMimic 下站稳、释放遥控权，再在网页、Android 操作台或本机授权。编译 G1 不会自动启用服务。
 
 ```text
 VoiceKit（唤醒、识别、播报）或文字终端
@@ -45,7 +45,7 @@ agent=output/staging/share/humanoid_unitree_g1/omni_agent/g1_agent.py
 python "$agent" --sim --listen --text
 ```
 
-用原遥控端进入 RL 并站稳，停用步态规划器，确认无故障并释放控制权。在单独的操作终端按以下顺序联调。
+用原遥控端进入 RL 并站稳，停用步态规划器，确认无故障并释放控制权。可在操作台点击“授权语音动作”，也可以在单独的操作终端按以下顺序联调。
 
 ```bash
 agent=output/staging/share/humanoid_unitree_g1/omni_agent/g1_agent.py
@@ -79,7 +79,7 @@ python "$agent" --sim --status
 
 ## 动作交接
 
-启动器从 `${XDG_STATE_HOME:-$HOME/.local/state}/humanoid-operator/g1/connection.json` 读取本机 HMI 凭据，可用 `--connection` 指定文件。仿真和实机的会话目录分开。授权走私有的 `operator.sock`，大脑使用的 `body/1` 没有授权指令。人工持权、策略改变、故障或反馈过期都会撤权，遥控释放后需重新授权。
+启动器从 `${XDG_STATE_HOME:-$HOME/.local/state}/humanoid-operator/g1/connection.json` 读取本机 HMI 凭据，可用 `--connection` 指定文件。仿真和实机的会话目录分开。需要配套的 `humanoid_common` 和启用 `operator_service.managed_motion` 的 G1 配置。常驻连接仅用 `voice_token`。本机命令经私有的 `operator.sock` 请求授权，启动器用单独的人工连接执行与网页相同的 `voice_grant`。大脑使用的 `body/1` 没有授权指令。人工持权、策略改变、故障或反馈过期都会撤权，遥控释放后需重新授权。
 
 - 大脑租约 2 秒。仅派发时申请 HMI 独占控制权，复核当前策略、RL 状态、步态规划器空闲、速度归零和反馈。每约 200 ms 续租，状态约每 50 ms 更新，单次请求限时 400 ms。重复动作键不会重复播放。
 - 普通动作上限 30 秒，舞蹈 120 秒。取消走现有 `cancel`，由控制器收回到 RL 待命。语音端不写速度、关节目标、阻尼或电源状态。收回限时 2.5 秒，Core 取消限时 3 秒。超时或回报不匹配时终止连接，不重发。HMI 负责处理失联后的控制权和动作。
@@ -110,9 +110,11 @@ python g1_site.py check
 
 `prepare` 会按需联网准备应答音、判断模型及 VoiceKit 音频模型。已有资源时可直接运行 `check`。两步均可用 `--voicekitd` 指定设备版可执行文件。配置检查不测试麦克风、扬声器或远程推理。
 
-实机使用前，须先独立验证现场停止通道。按已验证的类型指定 `--stop-source estop` 或 `--stop-source remote`，该参数只用于声明。`g1_site.py install` 加上此参数会校验并生成 `g1-agent-voice.service` 和 `g1-agent.service`，原子切换 `current` 配置。用 `rollback` 和相同停止通道可切回 `previous`，只回退配置。工具不会启用、停止或重启用户服务。用户服务固定使用 `--real --listen`，需按本机环境管理用户会话和服务，授权仍须用同账号的 `g1_agent.py --real --unlock`。
+实机使用前，须先独立验证现场停止通道。按已验证的类型指定 `--stop-source estop` 或 `--stop-source remote`，该参数只用于声明。`g1_site.py install` 加上此参数会校验并生成 `g1-agent-voice.service` 和 `g1-agent.service`，原子切换 `current` 配置。用 `rollback` 和相同停止通道可切回 `previous`，只回退配置。工具不会启用、停止或重启用户服务。用户服务固定使用 `--real --listen`，需按本机环境管理用户会话和服务，可用管理页面或同账号的 `g1_agent.py --real --unlock` 授权。
 
-**实机尚待验收。** 当前网页和 App 无法强抢语音持有的 HMI 控制权。上板还需验证独立停止、断连、实际音频、误唤醒、真实慢脑确认和取消、负载下的时延、收稳阈值及受保护的动作回归。导航和移动操作尚未接入。
+网页与 Android 共用[控制权栏](../../docs/phone_teleop.md)。人工选“撤销语音并接管”时，HMI 立即收权，负责取消并等待动作平滑结束。Agent 只等待确认并回到对话，未确认收回时仍报告失败。被接管后，即使人工释放也要再次授权。独立 `--stop` 则会锁存并退出。导航持权时允许问答，拒绝语音动作。要从导航切回语音，先让导航停止并交权，进入支持的策略后再授权。
+
+**实机尚待验收。**上板还需验证独立停止、断连、实际音频、误唤醒、真实慢脑确认和取消、负载下的时延、收稳阈值及受保护的动作回归。语音发起导航和移动操作尚未接入。
 
 ## 离线测试
 

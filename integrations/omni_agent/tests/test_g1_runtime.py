@@ -63,6 +63,115 @@ class Session(unittest.IsolatedAsyncioTestCase):
         args = dict(action_key="wave-1", epoch=lease["epoch"], args={}, capability_id="wave")
         await self.body.command(self.peer, "action.submit", args)
 
+    async def test_takeover_waits_for_confirmed_return_without_second_cancel(self):
+        self.op.registered = True
+        authority = dict(source="none", grant=3, returning=False)
+        self.op.status.update(automation=authority)
+        await self.body.poll()
+        await self.submit()
+        await self.body.poll()
+        self.op.ack("PLAYING")
+        await self.body.poll()
+        self.op.status.update(owner="web#2", owns_control=False)
+        authority.update(source="manual", grant=0, returning=True)
+        self.op.ack("BLEND_OUT")
+        await self.body.poll()
+        self.assertFalse(self.body.authorized)
+        self.assertIsNotNone(self.body.active)
+        self.op.status["interaction"]["phase"] = "FINISHED"
+        await self.body.poll()
+        self.assertIsNotNone(self.body.active)
+        authority["returning"] = False
+        await self.body.poll()
+        self.assertTrue(self.body.halted)
+        self.assertEqual(self.body.actions["wave-1"]["code"], "ownership_lost")
+        self.assertEqual([c[0] for c in self.op.calls], ["acquire", "interaction"])
+        self.op.status.update(owner="")
+        authority.update(source="none")
+        await self.body.poll()
+        self.assertFalse(self.body.authorized)
+        authority.update(grant=7)
+        await self.body.poll()
+        self.assertTrue(self.body.authorized)
+
+    async def test_old_grant_cannot_rearm_after_withdrawal(self):
+        self.op.registered = True
+        self.op.status.update(automation=dict(source="none", grant=3))
+        await self.body.poll()
+        self.body.disarm()
+
+        async def withdraw(op, **args):
+            self.assertEqual(op, "voice_disarm")
+            self.op.status["automation"]["grant"] = 0
+
+        self.op.request = withdraw
+        await self.body.poll()
+        self.assertFalse(self.body.authorized)
+        self.assertEqual(self.op.status["automation"]["grant"], 0)
+
+    async def test_cancel_races_natural_completion(self):
+        self.body.arm()
+        await self.submit()
+        await self.body.poll()
+        self.op.ack("PLAYING")
+        await self.body.poll()
+        request = self.op.request
+
+        async def finish(op, **args):
+            if op == "cancel":
+                self.op.status["interaction"]["phase"] = "FINISHED"
+                raise Rejected("not_ready")
+            return await request(op, **args)
+
+        self.op.request = finish
+        self.body.cancel("brain_cancel")
+        await self.body.poll()
+        self.assertIsNotNone(self.body.active)
+        await self.body.poll()
+        self.assertTrue(self.body.halted)
+        self.assertIsNone(self.body.active)
+
+    async def test_latched_stop_waits_for_service_disarm(self):
+        self.op.registered = True
+        access = dict(source="none", grant=1)
+        self.op.status.update(automation=access)
+        await self.body.poll()
+        await self.submit()
+        await self.body.poll()
+        self.op.ack("PLAYING")
+        await self.body.poll()
+
+        async def disarm(op, **args):
+            self.assertEqual(op, "voice_disarm")
+            access.update(grant=0, returning=True)
+            self.op.status.update(owner="", owns_control=False)
+            self.op.ack("BLEND_OUT")
+
+        self.op.request = disarm
+        self.body.latch_stop("stop")
+        await self.body.poll()
+        await self.body.poll()
+        self.assertFalse(self.body.idle.is_set())
+        access.update(returning=False)
+        self.op.status["interaction"]["phase"] = "FINISHED"
+        await self.body.poll()
+        self.assertTrue(self.body.idle.is_set())
+        self.assertTrue(self.body.state()["stopped"])
+        self.assertTrue(self.body.latch)
+        self.assertEqual(self.body.actions["wave-1"]["code"], "stop")
+
+    async def test_navigation_blocks_motion_and_drops_pending_action(self):
+        self.op.registered = True
+        self.op.status.update(automation=dict(source="none", grant=1))
+        await self.body.poll()
+        await self.submit()
+        self.op.status.update(automation=dict(source="navigation", grant=0), owner="g1_ros_cmd_vel#3")
+        await self.body.poll()
+        self.assertEqual(self.body.state()["ownership_reason"], "导航控制中")
+        self.assertFalse(self.body.authorized)
+        self.assertFalse(self.op.calls)
+        self.assertIsNone(self.body.active)
+
     async def test_rearm_requires_explicit_grant_after_manual(self):
         self.op.status.update(state="POWER_OFF", owner="web#7")
         await self.body.poll()

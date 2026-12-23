@@ -25,6 +25,7 @@ class Operator:
         self.feedback = None
         self.feedback_at = 0.0
         self.monitoring = False
+        self.registered = False
         self.quiet_since = None
 
     def observe(self, data):
@@ -77,7 +78,23 @@ class Operator:
                     max_joint_speed_rad_s=max(map(abs, f["joint_velocities"])),
                     gyro_rad_s=math.hypot(*f["angular_velocity"]))
 
+    async def register(self):
+        await self.request("voice_register", policies=["sonic", "supermimic_mode"])
+        self.registered = True
+        await self.refresh()
+
+    async def grant(self):
+        # Only the local CLI can open this short-lived human operator connection.
+        # The restricted motion credential cannot authorize itself.
+        connection = json.loads(self.connection_file.read_text(encoding="utf-8"))
+        async with asyncio.timeout(1.2), self.session.ws_connect(self.address) as ws:
+            human = Operator(ws, self.environment)
+            await human.request("hello", name="terminal", token=connection["token"])
+            await human.request("voice_grant", revision=self.status["automation"]["revision"])
+
     async def request(self, op, **args):
+        if op == "acquire":
+            args["revision"] = self.status["automation"]["revision"]
         self.sequence += 1
         async with asyncio.timeout(0.4):
             await self.ws.send_json(dict(v=1, id=self.sequence, op=op, args=args))
@@ -103,10 +120,14 @@ class Operator:
     async def refresh(self):
         data = await self.request("status")
         self.status = data["status"]
+        if self.registered and not self.status["automation"]["registered"]:
+            raise Rejected("语音会话已失效，须重新连接")
         self.updated = time.monotonic()
 
     def issue(self):
         s = self.status
+        if s.get("automation", {}).get("returning"):
+            return "正在平滑收回"
         if self.catalog.get("robot") != "g1" or self.catalog.get("environment") != self.environment:
             return "请检查 G1 及仿真或实机环境"
         if s.get("environment") != self.environment or s.get("trajectory_enabled") is not False:
@@ -147,7 +168,12 @@ async def connect(session: aiohttp.ClientSession, path, environment):
     address = connection["endpoint"].rstrip("/") + "/api/v1/ws"
     ws = await session.ws_connect(address, max_msg_size=1024 * 1024)
     operator = Operator(ws, environment)
-    data = await operator.request("hello", name="voice", token=connection["token"])
+    operator.connection_file = path
+    operator.address = address
+    operator.session = session
+    if not connection.get("voice_token"):
+        raise Rejected("请更新并启用操作服务的 managed_motion")
+    data = await operator.request("hello", name="voice", token=connection["voice_token"])
     operator.catalog = data["catalog"]
     if operator.catalog.get("robot") != "g1" or operator.catalog.get("environment") != environment:
         raise Rejected("请检查 G1 及仿真或实机环境")

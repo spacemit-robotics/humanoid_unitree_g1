@@ -116,9 +116,9 @@ async def local_control(path, body, environment):
             command = await asyncio.wait_for(reader.readline(), 1)
             try:
                 if command == b"unlock\n":
-                    body.arm()
+                    await body.authorize(True)
                 elif command == b"disarm\n":
-                    body.disarm()
+                    await body.authorize(False)
                 elif command != b"status\n":
                     return
                 result = dict(environment=environment, policy=body.policy, owner=body.op.status["owner"],
