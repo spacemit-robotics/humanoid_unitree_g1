@@ -9,7 +9,9 @@
 #include <array>
 #include <chrono>
 #include <cmath>
+#include <cstdint>
 #include <iostream>
+#include <limits>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -29,9 +31,10 @@ void TestStartup(const std::string &root, bool suspended, int interrupt = 0) {
     manager.Init();
     auto sensor = robot_base::RobotData::Create(29);
     sensor.environment = robot_base::RuntimeEnvironment::REAL;
-    auto tick = [&](int key) {
+    auto tick = [&](int key, uint64_t sequence = 0) {
         robot_base::Command command;
         command.key = key;
+        command.seat_request_sequence = sequence;
         sensor.time += 0.002;
         manager.SetSensorData(sensor);
         manager.SetCommand(command);
@@ -39,8 +42,8 @@ void TestStartup(const std::string &root, bool suspended, int interrupt = 0) {
         if (manager.CurrentFault().latched || manager.GetOutput().enable != (manager.CurrentState() != State::POWER_OFF))
             throw std::runtime_error("unexpected fault or actuation");
     };
-    auto step = [&](int key, State expected) {
-        tick(key);
+    auto step = [&](int key, State expected, uint64_t sequence = 0) {
+        tick(key, sequence);
         if (manager.CurrentState() != expected) throw std::runtime_error("unexpected seat state");
     };
     auto expectPitchFault = [&](double pitch) {
@@ -109,6 +112,40 @@ void TestStartup(const std::string &root, bool suspended, int interrupt = 0) {
     }
     step(robot_base::kCommandSeatedStartup, State::POWER_OFF);
     if (!manager.SeatedStartup()) throw std::runtime_error("seat selection failed");
+    // Readiness is also queried directly by SDK clients between control ticks.
+    step(0, State::POWER_OFF);
+    if (!manager.SeatReady()) throw std::runtime_error("healthy seat feedback rejected");
+    auto wrong = robot_base::RobotData::Create(28);
+    wrong.environment = sensor.environment;
+    manager.SetSensorData(wrong);
+    if (manager.SeatReady()) throw std::runtime_error("accepted feedback for another joint layout");
+    auto invalid = sensor;
+    invalid.joint_pos[0] = std::numeric_limits<double>::quiet_NaN();
+    manager.SetSensorData(invalid);
+    if (manager.SeatReady()) throw std::runtime_error("accepted invalid joint position");
+    manager.SetSensorData(sensor);
+    robot_base::FaultStatus fault;
+    fault.active = true;
+    manager.SetSensorFault(fault);
+    if (manager.SeatReady()) throw std::runtime_error("ignored pending sensor fault");
+    manager.SetSensorFault({});
+    step(0, State::POWER_OFF);
+    const double timeout = YAML::LoadFile(root + "/config/g1.yaml")["behavior_manager"]["safety"]
+        ["driver_state_timeout_s"].as<double>();
+    std::this_thread::sleep_for(std::chrono::duration<double>(timeout + 0.02));
+    if (manager.SeatReady()) throw std::runtime_error("stale feedback accepted");
+    manager.SetSensorData(sensor);
+    if (manager.SeatReady()) throw std::runtime_error("repeated timestamp refreshed readiness");
+    robot_base::Command stale;
+    stale.key = 1;
+    stale.seat_request_sequence = 10;
+    manager.SetCommand(stale);
+    manager.Step(0.002f, 0.02f);
+    if (manager.GetOutput().enable || manager.CurrentState() != State::POWER_OFF)
+        throw std::runtime_error("stale feedback allowed power-up");
+    step(0, State::POWER_OFF);
+    if (!manager.SeatReady()) throw std::runtime_error("fresh feedback did not restore readiness");
+    step(1, State::POWER_OFF, 10);  // Late copy of the refused request after release.
     // Out-of-range starts stay disabled, including a stale request after repositioning.
     for (const auto &tilt : {std::array<double, 2>{0, -1.01}, {0, 0.71}, {0.71, 0}}) {
         sensor.rpy = {tilt[0], tilt[1], 0};
@@ -116,6 +153,8 @@ void TestStartup(const std::string &root, bool suspended, int interrupt = 0) {
         if (manager.SeatReady()) throw std::runtime_error("tilted startup advertised as ready");
         step(1, State::POWER_OFF);
         sensor.rpy = {0, 0, 0};
+        step(1, State::POWER_OFF);
+        step(4, State::POWER_OFF);  // An unrelated key does not release the refused request.
         step(1, State::POWER_OFF);
         // Neither a sensor-only tick nor a timeout-generated neutral command
         // releases a held key. The same request can arrive again on reconnect.
@@ -134,14 +173,15 @@ void TestStartup(const std::string &root, bool suspended, int interrupt = 0) {
     sensor.rpy[1] = -0.953;  // Most reclined restart seen in the captured feedback.
     step(0, State::POWER_OFF);
     if (!manager.SeatReady()) throw std::runtime_error("seated damping did not rearm");
-    step(1, State::DAMP);
+    step(1, State::DAMP, 11);
     step(0, State::DAMP);
     if (manager.SeatReady() || manager.GetOutput().kp[0] != 0 || manager.GetOutput().kd[0] != 20)
         throw std::runtime_error("expected manual damping only");
-    step(4, State::DAMP);
+    step(4, State::DAMP, 12);
     sensor.rpy = {0.40, -0.66, 0};
     step(4, State::DAMP);  // Held HOME must not engage while being repositioned.
     waitReady(State::DAMP);
+    step(4, State::DAMP, 12);
     sensor.rpy = {0, 0, 0};
     sensor.joint_pos.assign(29, 0);
     step(robot_base::kCommandSuspendedStartup, State::DAMP);
@@ -159,16 +199,17 @@ void TestStartup(const std::string &root, bool suspended, int interrupt = 0) {
     sensor.rpy = {0.40, -0.66, 0};
     sensor.joint_pos[0] = -0.64;
     sensor.joint_pos[6] = -0.65;
-    step(4, State::HOME);
+    step(4, State::HOME, 13);
     if (manager.GetOutput().kp[0] != 0 || manager.GetOutput().target_pos[0] != sensor.joint_pos[0])
         throw std::runtime_error("recovery did not start from measured hip at zero stiffness");
     for (int i = 0; i < 2600; ++i) step(0, State::HOME);
     if (manager.SeatReady()) throw std::runtime_error("relaxed pose incorrectly allowed rise");
-    step(2, State::HOME);
+    step(2, State::HOME, 14);
     sensor.rpy = {0, 0, 0};
     sensor.joint_pos = seated;
     for (int i = 0; i < 160; ++i) step(2, State::HOME);  // No delayed rise after settling.
     step(0, State::HOME);
+    step(2, State::HOME, 14);
     // Match the pre-RL continuity check at the G1 control period with ideal tracking.
     auto follow = [&](int key, State state) {
         step(key, state);
