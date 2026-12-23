@@ -5,11 +5,12 @@
 set -euo pipefail
 
 usage() {
-    echo "Usage: run_g1.sh --sim [--stairs|--office|--dex3|--kitchen|--lml=TASK|--parkour|--seat] [--no-tui] [--terminal-only] [--listen ADDRESS] [--public-url URL]"
+    echo "Usage: run_g1.sh --sim [--stairs|--office|--office-manipulation|--dex3|--kitchen|--lml=TASK|--parkour|--seat] [--no-tui] [--terminal-only] [--listen ADDRESS] [--public-url URL]"
     echo "       run_g1.sh --real [--tui] [--listen ADDRESS] [--public-url URL]"
     echo "仿真默认启动 TUI；实机默认启动三个核心进程，网页和 App 共用 HMI。"
     echo "--seat 从 37 cm 航空箱平面开始，限 MuJoCo 仿真。"
     echo "--stairs 使用 16 cm 直梯；--office 使用办公室三跑楼梯。--parkour 使用跑酷综合场。场景不改变运控模型。"
+    echo "--office-manipulation 在两层办公室使用 Dex3 和可交互家具，需先下载 locomanilab 场景包。"
     echo "--dex3 使用带 Dex3 灵巧手和头部相机的平地场景；--kitchen 打开冰箱场景。--lml=TASK 选择已下载的移动操作场景。"
 }
 
@@ -30,7 +31,7 @@ while (($#)); do
         --tui) TUI=yes ;;
         --no-tui) TUI=no ;;
         --terminal-only) HMI_ARGS+=("$1") ;;
-        --stairs|--office|--dex3|--kitchen|--lml=*|--parkour|--seat)
+        --stairs|--office|--office-manipulation|--dex3|--kitchen|--lml=*|--parkour|--seat)
             [[ "$MODE" == --sim ]] || { echo "场景选项仅用于仿真。" >&2; exit 1; }
             [[ ${#DRIVER_ARGS[@]} == 1 && "$SEAT" == no ]] || { echo "只能选择一个仿真场景。" >&2; exit 1; }
             if [[ "$1" == --seat ]]; then SEAT=yes; else DRIVER_ARGS+=("$1"); fi ;;
@@ -133,7 +134,11 @@ if seat:
     settings["simulation"]["mujoco"].update(
         start_seated=True, scene_xml="scene_seat.xml", scene_files=["scene_seat.xml"],
         init_height=params["height"], initial_joints=params["initial"])
-if pc_bfm or seat:
+office_manipulation = sys.argv[5] == "--office-manipulation" and not seat
+if office_manipulation:
+    # The 29-actuator Tab scenes cannot share state with Dex3 and articulated furniture.
+    settings["simulation"]["mujoco"].update(scene_xml="scene_office_manipulation.xml", scene_files=[])
+if pc_bfm or seat or office_manipulation:
     base = config.parent
     for section, key in (("robot_base", "robot_dir"), ("whole_body", "config_file"), ("logging", "directory")):
         if key in settings.get(section, {}):
@@ -143,7 +148,7 @@ if pc_bfm or seat:
     config = pathlib.Path(sys.argv[2]).with_name("g1-seat-sim.yaml" if seat else "g1-sim.yaml")
     config.write_text(yaml.safe_dump(settings, sort_keys=False, allow_unicode=True))
 print(config)
-' "$CONFIG" "$CONNECTION" "$MODE" "$SEAT")
+' "$CONFIG" "$CONNECTION" "$MODE" "$SEAT" "${DRIVER_ARGS[1]:-}")
 mapfile -t SETTINGS <<<"$SETTINGS"
 LOG_ROOT="${SETTINGS[0]}"
 CONNECTION="${SETTINGS[1]}"

@@ -72,7 +72,7 @@ robot_base:
                       0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0] # 右臂
 
   # Dex3-1 灵巧手：左、右各 7 个关节，按电机顺序排列。场景模型带同名执行器时生效
-  # （scene_dex3.xml、scene_lml_*.xml）；不带手的场景和实机后端不使用。
+  # （scene_dex3.xml、scene_office_manipulation.xml、scene_lml_*.xml）；不带手的场景和实机后端不使用。
   auxiliary_joints:
     names: [left_hand_thumb_0_joint, left_hand_thumb_1_joint, left_hand_thumb_2_joint,
             left_hand_index_0_joint, left_hand_index_1_joint,
@@ -355,12 +355,12 @@ simulation:
 
     # 仿真时间参数
     scene_xml: "scene.xml"      # --stairs 选择 scene_hiking_stairs.xml
-    scene_files: [scene.xml, scene_hiking_stairs.xml, scene_office.xml, scene_rgbd.xml, scene_stairs.xml, scene_parkour.xml]
+    scene_files: [scene.xml, scene_hiking_stairs.xml, scene_office.xml, scene_rgbd.xml, scene_parkour.xml]
     sim_dt: 0.001               # 仿真时间步长（秒）
     viewer: true
-    # 场景专用参数。厨房场景约 3000 个 geom，1 ms 步长在开发机上达不到实时，
-    # 改用 2 ms（与控制周期相同）。
+    # 移动操作办公室和厨房使用与控制周期相同的 2 ms 步长，减少家具碰撞计算的开销。
     scenes:
+      scene_office_manipulation.xml: {sim_dt: 0.002}
       scene_kitchen.xml: {sim_dt: 0.002}  # 本地单场景导出
       scene_lml_ithor_kitchen_apple_into_box_13.xml: {sim_dt: 0.002}
       scene_lml_ithor_kitchen_approach_fridge_13.xml: {sim_dt: 0.002}

@@ -40,6 +40,7 @@ bash application/native/humanoid_unitree_g1/scripts/download_scenes_g1.sh locoma
 | 选项 | 场景文件 | 内容 |
 | --- | --- | --- |
 | `--dex3` | `resources/xml/scene_dex3.xml` | 平地；G1 带 Dex3-1 灵巧手和头部相机 |
+| `--office-manipulation` | `resources/xml/scene_office_manipulation.xml` | 两层办公室，带 Dex3-1、头部相机、可开合家具和桌面物体 |
 | `--kitchen` | `resources/xml/scene_lml_ithor_kitchen_open_fridge_13.xml` | 厨房，任务为打开面前的冰箱门；机器人同上 |
 
 其它任务按 `resources/scenes/locomanilab/manifest.json` 的 `xml` 文件名去掉 `scene_lml_` 和 `.xml`
@@ -47,8 +48,9 @@ bash application/native/humanoid_unitree_g1/scripts/download_scenes_g1.sh locoma
 指令应与当前环境匹配，网页不会根据指令自动换场景。清单中 `success_check` 为空的场景没有 SDK 自动成功判定。
 Holodeck 117 省略了两幅仅限非商业使用的挂画，素材来源与授权见包内 `scenes/locomanilab/NOTICE.txt`。
 
-用启动选项选择场景：窗口里按 `Tab` 的场景菜单只在同一机器人模型、同一仿真步长的场景间
-切换，带手的模型和厨房场景的步长都与默认场景不同。按 `Backspace` 在当前场景重新启动。
+启动时选择带手的场景。普通场景的 `Tab` 菜单要求模型结构和仿真步长兼容。移动操作办公室有
+14 个额外执行器、家具关节和自由物体，使用 2 ms 步长，`run_g1.sh` 在此场景下关闭普通场景菜单。
+按 `Backspace` 会重置当前场景和物品。
 
 带手的机器人模型是 `resources/xml/g1_29dof_dex3_rev_1_0.xml`：身体 29 个关节与
 `g1_29dof_rev_1_0.xml` 相同，14 个手指关节在 `g1.yaml` 的 `robot_base.auxiliary_joints`
@@ -59,6 +61,33 @@ middle_0、middle_1）。场景里没有手指执行器时这组配置不起作�
 选择上述场景时预载两组手部几何。平时显示假手，进入移动操作时切换到灵巧手，退出时手指先回到
 默认位置，再恢复假手。切换同步更新碰撞、窗口和相机画面，保留关节、执行器和惯量。默认平地模型
 缺少灵巧手，进入时会提示选择带灵巧手的场景。在仿真启动时就选好环境即可。
+
+### 在两层办公室连续操作
+
+首次下载后，从 SDK 根目录运行以下命令。指令执行还需启动下文的大脑进程。
+
+```bash
+output/staging/bin/run_g1.sh --sim --office-manipulation --no-tui
+```
+
+出生点为一楼原点，面朝 +X。正前方是三跑楼梯，左转面向茶水区，右转面向操作桌。
+可先用遥控走近目标，停稳后在 SONIC v1.1 下进入移动操作。完成一项后退出，遥控走到下一处，
+再次进入。换手和换令保留物体状态。上楼方向依次为 +X、−Y、−X，二楼地面高 4.62 m。
+
+| 楼层和位置 | 物体与操作 | 可输入的指令示例 |
+| --- | --- | --- |
+| 一楼北侧，面向 +Y | 冰箱在 x=0，四抽屉柜在 x=−2.48 | `open the fridge door in front of you`、`open the drawer in front of you` |
+| 一楼南侧，面向 −Y | x=−0.5 的桌上有盒装食品与篮子，x=−3 的桌上有杯子 | `put the boxed food in the basket` |
+| 二楼南侧，面向 −Y | x=−0.5 是打开的笔记本电脑，x=−3 是书和篮子 | `close the laptop lid in front of you`、`pick up the book and place it in the basket` |
+| 二楼北侧，面向 +Y | x=−0.5 是四层抽屉柜，可练习低位操作 | `open the lower drawer` |
+
+坐标单位为米，表中给出物体位置。示例指令供在线推理使用，回放只按录制的动作执行。
+组合场景不自动导航、传送或计算任务成功率。原 `--office` 保留普通 G1 和原有场景菜单，无需场景包。
+
+启动时，`scripts/prepare_office_scene.py` 以 `scene_office.xml` 为基础生成本地 MJCF，
+复用原有楼板、楼梯、扶手和四张桌子。脚本从已安装的 LocoManiLab v1.0 场景中提取选中物体、
+碰撞排除规则和资源引用。网格和纹理沿用场景包中的文件，评测的初始位姿和任务判定留在原场景。
+装配只依赖 Python 标准库。工位位置在脚本的 `STATIONS` 中，墙面和隔断在 `office_interior.xml` 中。
 
 ### 从源码导出单个场景（可选）
 
@@ -131,7 +160,7 @@ SONIC v1.1 待命时每步运行编码器和解码器，GR00T 接管后只运行
 
 | 文件 | 所在进程 | 内容 |
 | --- | --- | --- |
-| `sim_scene_task.csv`、`events.log` 中的 `[scene_task]` | driver | 冰箱门关节位置、开度、已保持时间和是否完成；完成时记录一行事件 |
+| `sim_scene_task.csv`、`events.log` 中的 `[scene_task]` | driver | 单任务厨房的冰箱门关节位置、开度、已保持时间和是否完成；完成时记录一行事件 |
 | `control_latent_stream.csv` | control | 每采用一段动作的观测时刻、到达延迟、推理耗时和行数 |
 | `control_aux_joint.csv` | control | 每个手指关节的位置、速度和目标位置 |
 | `vla_chunks.csv` | vla_runtime | 每发布一段的帧时间、配对的状态时间、推理耗时和步数 |

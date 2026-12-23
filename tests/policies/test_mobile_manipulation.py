@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Copyright (C) 2026 SpacemiT (Hangzhou) Technology Co. Ltd.
 # SPDX-License-Identifier: Apache-2.0
-"""Exercise continuous G1 operation in one kitchen. Supply a stable SONIC v1.1 replay."""
+"""Exercise continuous G1 operation in a single scene. Supply a stable SONIC v1.1 replay."""
 
 import argparse
 import csv
@@ -37,6 +37,7 @@ def main():
     """Use the same operation requests as the web controls."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("replay", type=Path)
+    parser.add_argument("--scene", choices=("kitchen", "office-manipulation"), default="kitchen")
     args = parser.parse_args()
     steps = [
         "sonic_v1_1", "idle", "action:wave_chest", "finished",
@@ -47,7 +48,7 @@ def main():
         "planner:bfm_stick", "stick:-0.20,0,0,1.2", "planner_stop", "idle",
         "planner:gr00t", "planner:gr00t:open_drawer", "wait:2", "planner_stop", "idle", "stand",
     ]
-    output = test_runtime.main(["--initial", "stand", "--scene", "kitchen", "--no-lock-memory",
+    output = test_runtime.main(["--initial", "stand", "--scene", args.scene, "--no-lock-memory",
                                 "--vla-replay", str(args.replay), "--policies", *steps])
     check_hands(next((output / "logs").glob("g1_control*")))
     states = rows(output / "simulation_state.csv")

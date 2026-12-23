@@ -9,10 +9,11 @@ DRIVER_ARGS=()
 SCENE=""
 for ARG in "$@"; do
     case "$ARG" in
-        --stairs|--office|--dex3|--kitchen|--lml=*|--parkour)
+        --stairs|--office|--office-manipulation|--dex3|--kitchen|--lml=*|--parkour)
             [[ -z "$SCENE" ]] || { echo "Specify only one simulation scene" >&2; exit 1; }
             case "$ARG" in
                 --office) SCENE=scene_office.xml ;;
+                --office-manipulation) SCENE=scene_office_manipulation.xml ;;
                 --parkour) SCENE=scene_parkour.xml ;;
                 --stairs) SCENE=scene_hiking_stairs.xml ;;
                 --dex3) SCENE=scene_dex3.xml ;;
@@ -32,7 +33,7 @@ for ARG in "$@"; do
         --sim) BACKEND_OVERRIDE=mujoco ;;
         --real) BACKEND_OVERRIDE=whole_body ;;
         --help|-h)
-            echo "Usage: run_driver_g1.sh [--sim|--real] [--stairs|--office|--dex3|--kitchen|--lml=TASK|--parkour]"
+            echo "Usage: run_driver_g1.sh [--sim|--real] [--stairs|--office|--office-manipulation|--dex3|--kitchen|--lml=TASK|--parkour]"
             exit 0 ;;
         *) echo "Unknown option: $ARG" >&2; exit 1 ;;
     esac
@@ -57,6 +58,9 @@ fi
 if [[ -n "$SCENE" ]]; then
     [[ "$BACKEND" == mujoco ]] || { echo "场景选项仅用于仿真。" >&2; exit 1; }
     MACHINE="$SDK_ROOT/application/native/humanoid_unitree_g1"
+    if [[ "$SCENE" == scene_office_manipulation.xml ]]; then
+        python3 "$(dirname "$(readlink -f "$0")")/prepare_office_scene.py" "$MACHINE/resources/xml"
+    fi
     if [[ "$SCENE" == scene_lml_* && "$CONFIG" == "$MACHINE/config/g1.yaml" ]]; then
         XML_DIR="$MACHINE/resources/xml"
         if [[ "$SCENE" == scene_lml_ithor_kitchen_open_fridge_13.xml &&

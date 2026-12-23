@@ -20,6 +20,7 @@ install(PROGRAMS
     scripts/run_sim2sim_g1.sh
     scripts/download_models_g1.sh
     scripts/download_scenes_g1.sh
+    scripts/prepare_office_scene.py
     DESTINATION bin
 )
 
