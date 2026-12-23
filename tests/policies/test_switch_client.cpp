@@ -33,7 +33,7 @@ void Wait(operator_service::Client &client, double seconds,
     auto renewed = start - std::chrono::seconds(1);
     do {
         const auto status = client.LatestStatus();
-        if (monitor) monitor->Poll(status.policy);
+        if (monitor) monitor->Poll(status.policy, status.interaction_phase);
         if (!client.Connected()) throw std::runtime_error("operator connection lost");
         if (status.age_ms > 2000) throw std::runtime_error("control status stopped updating");
         if (status.fault.latched) throw std::runtime_error(status.fault.source + "/" +

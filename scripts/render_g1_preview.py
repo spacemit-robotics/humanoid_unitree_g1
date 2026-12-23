@@ -18,21 +18,34 @@ from scipy.spatial.transform import Rotation
 import yaml
 
 FPS = 20
+TAIL_SECONDS = 0.75
 SIZE = 720
 GROUPS = {"bfm_zero": "bfm_zero_actions", "sonic": "sonic_actions", "supermimic_mode": "supermimic_actions"}
 
 
 def trajectory(trace, step, model, policy):
-    """Drop startup and trim the regression harness's three-second post-action wait."""
+    """Sample one active interaction and at most a short settling interval in simulation time."""
     rows = [r for r in trace if int(r["step"]) in (step, step + 1)]
     if not rows or int(rows[0]["step"]) != step or int(rows[-1]["step"]) != step + 1:
         raise ValueError("Expected a completed action followed by finished")
     if any(r["mode"] != policy for r in rows):
         raise ValueError("Policy changed during playback")
+    if "interaction_phase" not in rows[0]:
+        raise ValueError("Trace lacks interaction_phase; re-record without --reuse")
+    # The finished step waits for completion. Short actions may finish before it even starts.
+    # Ignore the previous action's FINISHED status until this action actually starts.
+    start = next((i for i, r in enumerate(rows)
+                  if r["interaction_phase"] in ("BLEND_IN", "PLAYING", "HOLDING")), None)
+    if start is None:
+        raise ValueError("No active interaction in the action trace")
+    rows = rows[start:]
+    finish = next((i for i, r in enumerate(rows) if r["interaction_phase"] == "FINISHED"), None)
+    if finish is None:
+        raise ValueError("Missing FINISHED after the active interaction")
     times = np.array([float(r["device_time_s"]) for r in rows])
     times -= times[0]
     wall = np.array([float(r["wall_time_s"]) for r in rows])
-    if (not np.isfinite([times, wall]).all() or np.min(np.diff(wall)) < 0 or wall[-1] - wall[0] < 3
+    if (not np.isfinite([times, wall]).all() or np.min(np.diff(wall)) < 0 or times[finish] <= 0
             or np.max(np.diff(times)) > 0.15 or np.min(np.diff(times)) < 0):
         raise ValueError("Incomplete or discontinuous simulation trace")
     joints = [model.joint(i).name for i in range(1, model.njnt)]
@@ -41,9 +54,7 @@ def trajectory(trace, step, model, policy):
     if model.nq != 36 or not np.isfinite(samples).all():
         raise ValueError("Expected finite G1 29-DOF measurements")
     samples[:, 3:6] = np.unwrap(samples[:, 3:6], axis=0)
-    # Retain a short tail to show the final stance, at the original simulation speed.
-    # The regression harness waits in wall time, even when physics runs below real time.
-    target = np.arange(0, np.interp(wall[-1] - 2.25, wall, times), 1 / FPS)
+    target = np.arange(0, min(times[finish] + TAIL_SECONDS, times[-1]), 1 / FPS)
     poses = np.column_stack([np.interp(target, times, column) for column in samples.T])
     rotation = Rotation.from_euler("xyz", poses[:, 3:6]).as_quat()
     return np.column_stack([poses[:, :3], rotation[:, [3, 0, 1, 2]], poses[:, 6:]])

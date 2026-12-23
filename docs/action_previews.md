@@ -54,7 +54,7 @@ MUJOCO_GL=egl python3 application/native/humanoid_unitree_g1/scripts/render_g1_c
 - BFM-Zero 的策略编码不含可直接播放的关节序列。`--bfm-traces` 需提供逐项核对过的
   `<动作键>.npz`，包含标量字符串 `key`、采样率 `fps` 和形状为 `[帧数, 36]` 的 `qpos`。
   每帧依次为基座 xyz（米）、四元数 wxyz、G1 MJCF 顺序的 29 个关节角（弧度）。
-  可使用下方录制工具的 `trajectory()` 从对应动作开始和结束步骤裁出这些姿态。
+  可使用下方录制工具的 `trajectory()` 按交互状态裁出这些姿态。
 - 工具只做姿态回放和渲染，不启动运控或推理。核对动作名、脚底高度和成片后，
   按上节步骤生成清单和去重后的视频目录。
 
@@ -71,8 +71,11 @@ MUJOCO_GL=egl python3 application/native/humanoid_unitree_g1/scripts/render_g1_p
 ```
 
 工具调用 G1 的 `tests/policies/test_runtime.py`，使用隔离的 MuJoCo 仿真和本地操作服务。
-待所有动作进入 FINISHED 后，按仿真时间从实测关节与基座轨迹重新渲染，输出 360×360、
-20 fps、无声 H.264 视频。两种工具均保持固定缩放，长距离移动时镜头平滑跟随。
-若只调整镜头或压缩参数，
-可在原命令后追加 `--reuse <上次打印的仿真输出目录>`，策略与动作顺序须一致。
+录制成功后，工具读取 `simulation_state.csv` 的 `interaction_phase`，从本次动作首次进入
+`BLEND_IN`、`PLAYING` 或 `HOLDING` 开始，截到随后首次 `FINISHED`，再保留最多
+0.75 秒仿真时间的收尾。工具按仿真时间采样，输出 360×360、20 fps、无声 H.264 视频。
+两种工具均保持固定缩放，长距离移动时镜头平滑跟随。
+
+若只调整镜头或压缩参数，可在原命令后追加 `--reuse <上次打印的仿真输出目录>`。
+策略与动作顺序须一致。缺少 `interaction_phase` 列的旧记录需要去掉 `--reuse` 重新录制。
 用 `--output` 指定独立目录，避免覆盖多个动作共用的视频。
