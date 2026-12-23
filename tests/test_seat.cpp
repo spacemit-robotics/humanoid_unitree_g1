@@ -117,6 +117,17 @@ void TestStartup(const std::string &root, bool suspended, int interrupt = 0) {
         step(1, State::POWER_OFF);
         sensor.rpy = {0, 0, 0};
         step(1, State::POWER_OFF);
+        // Neither a sensor-only tick nor a timeout-generated neutral command
+        // releases a held key. The same request can arrive again on reconnect.
+        for (bool timeout : {false, true}) {
+            sensor.time += 0.002;
+            manager.SetSensorData(sensor);
+            if (timeout) manager.SetCommand({}, false);
+            manager.Step(0.002f, 0.02f);
+            if (manager.SeatReady() || manager.GetOutput().enable || manager.CurrentState() != State::POWER_OFF)
+                throw std::runtime_error("a tick without operator input rearmed seated power-up");
+            step(1, State::POWER_OFF);
+        }
     }
     const auto seated = YAML::LoadFile(root + "/config/seat.yaml")["initial"].as<std::vector<double>>();
     sensor.joint_pos = seated;
