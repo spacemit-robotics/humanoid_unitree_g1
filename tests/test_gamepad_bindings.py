@@ -175,9 +175,10 @@ class GamepadBindingsTest(unittest.TestCase):
         listed = {name: policy["policy_adapter"].get("planners", [])
                   for name, policy in catalog["policies"].items() if "policy_adapter" in policy}
         self.assertEqual({name: names for name, names in listed.items() if names}, {
-            "sonic_v1_1": ["gr00t"], "sonic": ["sonic_planner", "bfm_stick"], "supermimic_mode": ["bfm_stick"],
+            "sonic_v1_1": ["sonic_planner", "bfm_stick", "gr00t"],
+            "sonic": ["sonic_planner", "bfm_stick"], "supermimic_mode": ["bfm_stick"],
             "bfm_zero": ["bfm_stick"], "parkour": ["bfm_stick"], "instinct_walk": ["bfm_stick"]})
-        # The task planner runs against a simulated scene and is selected from the planner list.
+        # Mobile manipulation is exposed separately from joystick planners.
         self.assertEqual(planners["gr00t"]["type"], "latent_stream")
         self.assertEqual(planners["gr00t"]["category"], "realtime")
         self.assertEqual(planners["gr00t"]["enabled_in"], ["sim"])
@@ -191,6 +192,31 @@ class GamepadBindingsTest(unittest.TestCase):
         bound = [(b["value"], b.get("policy", "")) for b in self.bindings if b["operation"] == "planner"]
         self.assertCountEqual(bound, [("bfm_stick", "sonic"), ("bfm_stick", "supermimic_mode"),
                                       ("bfm_stick", "bfm_zero"), ("sonic_planner", "sonic"), ("bfm_stick", "parkour")])
+
+    def test_mobile_manipulation(self):
+        policy = self.config["rl_policy"]["onnx_infer"]["policies"]["sonic_v1_1"]
+        self.assertEqual(policy["policy_adapter"]["catalog"], "sonic_actions")
+        planner = self.config["motion_planners"]["gr00t"]
+        self.assertTrue(planner["requires_auxiliary"])
+        self.assertTrue(planner["command"]["instruction_mode"])
+        self.assertEqual([preset["key"] for preset in planner["command"]["presets"]],
+                         ["approach_fridge", "open_fridge", "close_fridge", "open_drawer", "close_drawer"])
+        # The simulation harness assigns temporary ports. Check the shipped configuration too.
+        sim = self.config["simulation"]["mujoco"]
+        perception = self.config["perception"]
+        brain = self.config["vla_runtime"]
+        camera = next(c for c in sim["cameras"] if c["name"] == brain["camera"]["model_input"])
+        ports = set()
+        for source, target in [(camera["endpoint"], brain["camera"]["endpoint"]),
+                               (planner["state_endpoint"], brain["state_endpoint"]),
+                               (brain["action_endpoint"], planner["action_endpoint"])]:
+            self.assertEqual(source.replace("*", "127.0.0.1"), target)
+            ports.add(target)
+        self.assertEqual(len(ports), 3)
+        for key in ["foothold_grid", "pelvis_velocity"]:
+            self.assertNotIn(perception[key]["sim_endpoint"], ports)
+        for stream in sim["additional_depth_streams"]:
+            self.assertNotIn(stream["preview_endpoint"], ports)
 
     def test_locomode_commands_and_motion_actions(self):
         policies = self.config["rl_policy"]["onnx_infer"]["policies"]

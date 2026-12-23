@@ -189,8 +189,10 @@ int main(int argc, char **argv) {
                 continue;
             }
             if (target.rfind("planner:", 0) == 0) {
-                const auto name = target.substr(8);
-                const auto reply = client.StartPlanner(name);
+                const auto split = target.find(':', 8);
+                const auto name = target.substr(8, split == std::string::npos ? split : split - 8);
+                const auto argument = split == std::string::npos ? std::string() : target.substr(split + 1);
+                const auto reply = client.StartPlanner(name, argument);
                 Check(reply);
                 // The model loads and warms up in the background while the tracker holds standby.
                 Wait(client, 180, [&](const auto &s) {
@@ -199,9 +201,14 @@ int main(int argc, char **argv) {
                         s.request.phase != "completed")
                         throw std::runtime_error("planner request " + s.request.phase + ": " + s.request.message);
                     if (s.planner.phase == "FAILED") throw std::runtime_error("planner failed: " + s.planner.detail);
-                    return s.planner.name == name && s.planner.phase == "RUNNING";
+                    if (s.planner.name != name || s.planner.phase != "RUNNING") return false;
+                    if (split == std::string::npos) return true;
+                    return s.request.sequence == reply.request.sequence && s.request.phase == "completed" &&
+                        s.planner.preset_argument == argument &&
+                        (argument.empty() ? s.planner.plan_count == 0 : s.planner.plan_count > 0);
                 });
-                Wait(client, 3);
+                // An explicit command can be replaced or stopped on the first accepted chunk.
+                if (split == std::string::npos) Wait(client, 3);
                 if (observer.State().base_pos[2] < 0.5) throw std::runtime_error("robot fell after planner start");
                 std::cout << "PASS planner running -> " << name << std::endl;
                 continue;

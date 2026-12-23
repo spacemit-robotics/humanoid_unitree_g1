@@ -378,7 +378,7 @@ simulation:
     cameras:
       - name: ego_view
         camera: head_camera
-        endpoint: "tcp://*:5565"
+        endpoint: "tcp://*:5580"
         width: 320
         height: 240
         fps: 20
@@ -519,28 +519,34 @@ motion_planners:
   # GR00T N1.7 在 vla_runtime 进程里按头部相机图像和任务指令推理，输出 SONIC v1.1 的隐变量
   # 和灵巧手关节目标；本规划器把机器人状态发给它，把收到的动作段交给 sonic_v1_1 跟踪。
   gr00t:
-    display_name: GR00T 视觉任务
+    display_name: 移动操作
+    requires_auxiliary: true
     type: latent_stream
     category: realtime
     enabled_in: [sim]
-    state_endpoint: "tcp://*:5572"            # 机器人状态和任务指令（绑定）
-    action_endpoint: "tcp://127.0.0.1:5573"   # vla_runtime 的动作段地址；跨机时改成对端 IP
+    state_endpoint: "tcp://*:5581"            # 机器人状态和任务指令（绑定）
+    action_endpoint: "tcp://127.0.0.1:5582"   # vla_runtime 的动作段地址；跨机时改成对端 IP
     max_latency: 1.0
     first_chunk_timeout: 10
     hold_timeout: 0.5
     command:
+      instruction_mode: true  # 空指令只进入或保持待命；切换指令不重置场景。
       presets:
-        - {key: open_fridge, display_name: 打开冰箱门, instruction: "open the fridge door in front of you"}
+        - {key: approach_fridge, display_name: 走到冰箱前, instruction: "walk over to the fridge and stand next to it"}
+        - {key: open_fridge, display_name: 开冰箱, instruction: "open the fridge door in front of you"}
+        - {key: close_fridge, display_name: 关冰箱, instruction: "close the fridge door in front of you"}
+        - {key: open_drawer, display_name: 拉开抽屉, instruction: "open the drawer in front of you"}
+        - {key: close_drawer, display_name: 关抽屉, instruction: "close the drawer in front of you"}
 
 # ============================================================
 # 大脑进程 vla_runtime（GR00T N1.7 + SONIC v1.1 隐变量接口）
 # ============================================================
 vla_runtime:
   camera:
-    endpoint: "tcp://127.0.0.1:5565"       # driver 的 ego_view 相机流；跨机时改成对端 IP
+    endpoint: "tcp://127.0.0.1:5580"       # driver 的 ego_view 相机流；跨机时改成对端 IP
     model_input: ego_view
-  state_endpoint: "tcp://127.0.0.1:5572"   # gr00t 规划器的状态地址；跨机时改成对端 IP
-  action_endpoint: "tcp://*:5573"
+  state_endpoint: "tcp://127.0.0.1:5581"   # gr00t 规划器的状态地址；跨机时改成对端 IP
+  action_endpoint: "tcp://*:5582"
   request_gap: 0.2
   pair_tolerance: 0.05
   state_timeout: 1.0
@@ -664,14 +670,6 @@ sonic_actions:
     sakura_sway: {display_name: 樱花胜利摇摆, file: policy/sonic/references/sakura_sway, motion_fps: 50, loop: false}
     disco_finger_hips: {display_name: 迪斯科摇摆, file: policy/sonic/references/disco_finger_hips, motion_fps: 50, loop: false}
     retro_twist_step: {display_name: 复古扭步, file: policy/sonic/references/retro_twist_step, motion_fps: 50, loop: false}
-
-# SONIC v1.1 动作目录：只登记待命参考，任务动作由 gr00t 规划器给出。
-sonic_v1_1_actions:
-  default_action: standing
-  transition_duration: 0.5
-  action_names: [standing]
-  actions:
-    standing: {display_name: 平稳站立, file: policy/sonic/standing, motion_fps: 50, loop: false}
 
 # SuperMimic 动作目录：supermimic_mode 进入后保持 sm_standby，动作首尾回到同一待命姿态。
 supermimic_actions:
@@ -1620,9 +1618,9 @@ rl_policy:
             layout: v1_1
             latent_space: sonic_v1_1
             runtime: *sonic_v1_1_runtime
-          catalog: sonic_v1_1_actions
-          planners: [gr00t]
-          reference_file: "policy/sonic/standing"
+          catalog: sonic_actions
+          planners: [sonic_planner, bfm_stick, gr00t]
+          reference_file: "policy/sonic/references/standing"
           motion_fps: 50
           future_frames: 10
           future_step: 5

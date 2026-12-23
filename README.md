@@ -22,7 +22,7 @@ Unitree G1 人形机器人应用包，29 自由度（腿 12 + 腰 3 + 臂 14）�
 | 舞蹈运控 | `dance_mode` | 仅仿真可用（`enabled_in: [sim]`）；进入后站立待命，从动作列表触发舞蹈、功夫、Dance 1、Packed、Jumps 1 |
 | SONIC 运控 | `sonic` | 播放参考动作，或启动“SONIC 规划行走”或“通用步态摇杆” |
 | 感知运控（Hiking） | `hiking` | SDK torso 相机深度经 ZMQ 输入；支持仿真和 RealSense 实机桥接 |
-| SONIC v1.1 运控 | `sonic_v1_1` | 仅仿真可用；站立待命，启动“GR00T 视觉任务”规划器后执行大脑进程给出的动作和手指目标 |
+| SONIC v1.1 运控 | `sonic_v1_1` | 仅仿真，支持交互动作、规划行走、通用步态摇杆和移动操作 |
 | 地形运控（Watch Your Step） | `watch_your_step` | 仅仿真；使用局部高程图和骨盆线速度，MuJoCo 窗口显示地形与模型预测的两个落脚采样区 |
 | SuperMimic 运控 | `supermimic_mode` | 播放参考动作，或启动“通用步态摇杆” |
 | [BFM-Zero 运控](docs/bfm_zero_sim.md) | `bfm_zero` | 支持通用步态摇杆，实机 11 项，仿真另有侧向移动、转身及 5 项保持动作 |
@@ -74,7 +74,7 @@ Hiking 建议前进速度 `0.5 m/s`。仅关闭 TUI 加 `--no-tui`；无窗口�
 PC 额外安装 `libzmq3-dev libegl1-mesa-dev`。
 相机位姿、协议、验证命令及实机桥接边界见 [感知运控说明](docs/perceptive_control.md)。
 
-## 视觉任务仿真
+## 连续移动操作仿真
 
 大脑进程 `vla_runtime`（GR00T N1.7）根据头部相机图像和任务指令，给“SONIC v1.1 运控”提供
 动作隐变量和 Dex3-1 手指目标。`--dex3` 选择带灵巧手和头部相机的平地场景，`--kitchen`
@@ -82,12 +82,15 @@ PC 额外安装 `libzmq3-dev libegl1-mesa-dev`。
 
 ```bash
 output/staging/bin/download_scenes_g1.sh locomanilab         # 首次下载场景包
-output/staging/bin/run_g1.sh --sim --kitchen                  # 终端 1
+output/staging/bin/run_g1.sh --sim --kitchen --no-tui         # 终端 1
 output/staging/bin/run_vla_g1.sh --replay chunks.npz          # 终端 2
 ```
 
+网页接管后切到 SONIC v1.1，点“进入移动操作”，再点预设或发文字指令。可直接换指令，停止后可以
+继续。退出后恢复普通遥控和假手。操作全程沿用同一场景，详细步骤见[移动操作说明](docs/vision_task.md)。
+
 在线推理时在 K3 上放置配套的 `model.gguf` 和 `mmproj.gguf`，运行 `run_vla_g1.sh` 时省略
-`--replay chunks.npz`。模型下载、跨机配置和操作步骤见[视觉任务说明](docs/vision_task.md)。
+`--replay chunks.npz`。
 
 ## 快速开始
 

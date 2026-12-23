@@ -23,8 +23,9 @@ def unused_ports(count):
     by an outgoing connection in the meantime.
     """
     ports = []
-    candidate = os.getpid() % 10000
-    while len(ports) < count:
+    # Consecutive test processes should not start probing the same block.
+    candidate = (os.getpid() * 31) % 10000
+    for _ in range(10000):
         candidate = (candidate + 1) % 10000
         with socket.socket() as probe:
             try:
@@ -32,7 +33,34 @@ def unused_ports(count):
             except OSError:
                 continue
         ports.append(20000 + candidate)
-    return ports
+        if len(ports) == count:
+            return ports
+    raise RuntimeError("No free ports for private simulation")
+
+
+def isolate_endpoints(config):
+    """Keep both ends of every local simulation stream on the same private port."""
+    bindings = []
+
+    def collect(node):
+        if isinstance(node, list):
+            for item in node:
+                collect(item)
+        elif isinstance(node, dict):
+            for key, value in node.items():
+                if isinstance(value, str) and value.startswith(("tcp://127.0.0.1:", "tcp://*:")):
+                    bindings.append((node, key, value.rsplit(":", 1)[1]))
+                else:
+                    collect(value)
+
+    collect(config)
+    originals = sorted({port for _, _, port in bindings})
+    operator, preview, *ports = unused_ports(len(originals) + 2)
+    config["operator_service"]["port"] = operator
+    config["operator_service"]["camera_preview"]["port"] = preview
+    remap = dict(zip(originals, ports))
+    for node, key, port in bindings:
+        node[key] = f"tcp://127.0.0.1:{remap[port]}"
 
 
 def main(argv=None):
@@ -41,17 +69,12 @@ def main(argv=None):
     parser.add_argument("--viewer", action="store_true")
     parser.add_argument("--policy-trace", action="store_true", help="Record model inputs and applied targets")
     parser.add_argument("--initial", help="Initial mode; defaults to the machine configuration")
-    parser.add_argument("--scene", help="Select an XML scene from the machine's resources/xml directory")
+    parser.add_argument("--scene", help="Scene option (e.g. kitchen or lml=TASK) or XML name in resources/xml")
     parser.add_argument("--transition-duration", type=float, help="Override live handoff duration for comparison")
     parser.add_argument("--idle-policy", help="Override action-mode standby policy in the test copy")
     parser.add_argument("--no-lock-memory", action="store_true",
                         help="Disable thread memory locking in the test copy (hosts with a low RLIMIT_MEMLOCK)")
     machine = Path(__file__).resolve().parents[2]
-    scenes = ["stairs", "office", "dex3", "kitchen"]
-    scenes.extend("lml=" + path.stem[len("scene_lml_"):] for path in
-                  sorted((machine / "resources/xml").glob("scene_lml_*.xml")))
-    parser.add_argument("--scene", choices=scenes, metavar="SCENE",
-                        help="stairs, office, dex3, kitchen or lml=TASK from the installed scene pack")
     parser.add_argument("--vla-replay", type=Path,
                         help="Start vla_runtime replaying the action chunks of this NPZ file")
     parser.add_argument("--vla-replay-latency", type=float, default=400.0,
@@ -98,7 +121,9 @@ def main(argv=None):
     config["robot_base"]["robot_dir"] = str(machine)
     config["driver"]["backend"] = "mujoco"
     config["simulation"]["mujoco"]["viewer"] = args.viewer
-    if args.scene:
+    scene_option = args.scene and (args.scene in ("stairs", "office", "parkour", "dex3", "kitchen")
+                                   or args.scene.startswith("lml="))
+    if args.scene and not scene_option:
         if (Path(args.scene).name != args.scene or not args.scene.endswith(".xml")
                 or not (machine / "resources/xml" / args.scene).is_file()):
             parser.error("Select a scene from resources/xml")
@@ -126,15 +151,7 @@ def main(argv=None):
     config["logging"]["telemetry"]["policy_enabled"] = args.policy_trace
     config["operator_gamepad"]["enabled"] = False
     config["audio_prompts"]["enabled"] = False
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        config["operator_service"]["port"] = probe.getsockname()[1]
-    # Private camera, robot-state and action-chunk addresses for the brain process.
-    camera, state, action = (f"tcp://127.0.0.1:{port}" for port in unused_ports(3))
-    config["simulation"]["mujoco"]["cameras"][0]["endpoint"] = camera
-    config["motion_planners"]["gr00t"].update(state_endpoint=state, action_endpoint=action)
-    config["vla_runtime"]["camera"]["endpoint"] = camera
-    config["vla_runtime"].update(state_endpoint=state, action_endpoint=action)
+    isolate_endpoints(config)
     config_path = output / "sim.yaml"
     config_path.write_text(yaml.safe_dump(config, sort_keys=False))
     connection = output / "state/humanoid-operator/g1/connection.json"
@@ -142,7 +159,7 @@ def main(argv=None):
                        XDG_STATE_HOME=str(output / "state"))
     print(f"Simulation logs: {output}", flush=True)
     launcher = [str(sdk / "output/staging/bin/run_g1.sh"), "--sim", "--no-tui"]
-    if args.scene:
+    if scene_option:
         launcher.append(f"--{args.scene}")
     brain = None
     with (output / "launcher.log").open("wb") as log, (output / "vla.log").open("wb") as brain_log:

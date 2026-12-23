@@ -85,15 +85,22 @@ python3 -B application/native/humanoid_unitree_g1/tests/policies/test_runtime.py
 
 ```bash
 python3 -B application/native/humanoid_unitree_g1/tests/policies/test_runtime.py --scene dex3 --initial sonic_v1_1 --no-lock-memory --policies idle wait:10
-python3 -B application/native/humanoid_unitree_g1/tests/policies/test_runtime.py --scene kitchen --initial sonic_v1_1 --no-lock-memory --vla-replay chunks.npz --policies idle planner:gr00t wait:8 planner_stop idle
+python3 -B application/native/humanoid_unitree_g1/tests/policies/test_runtime.py --scene kitchen --initial sonic_v1_1 --no-lock-memory --vla-replay chunks.npz --policies idle planner:gr00t planner:gr00t:open_fridge planner:gr00t: planner_stop idle
+python3 -B application/native/humanoid_unitree_g1/tests/policies/test_mobile_manipulation.py chunks.npz
 ```
 
 `--scene` 选择 `stairs`、`office`、`dex3` 或 `kitchen`，不指定时使用机型配置的场景；厨房场景
-需先按[视觉任务说明](../../docs/vision_task.md)下载。其他已安装任务可用
+需先按[移动操作说明](../../docs/vision_task.md)下载。其他已安装任务可用
 `--scene lml=ithor_bedroom_open_laptop_329` 等场景参数，任务指令与动作回放需另行匹配。
 `--vla-replay <文件>` 在仿真启动后运行
 `run_vla_g1.sh --replay`，按文件里的动作段发布，`--vla-replay-latency <毫秒>` 给出每段的耗时
-（默认 400）；相机流、状态和动作段使用测试副本里的独立端口，日志在输出目录的 `vla.log`。
+（默认 400）；操作端、本地感知流、状态和动作段使用测试副本里的独立端口，日志在输出目录的 `vla.log`。
+`planner:gr00t` 只进入待命，`planner:gr00t:KEY` 发送预设或原始文本，末尾保留空参数
+`planner:gr00t:` 停止当前指令，`planner_stop` 退出规划器。`test_mobile_manipulation.py` 用同一个
+厨房验证切入 SONIC v1.1、挥手、长时间待命、发令、换令、停止、继续、退出、摇杆后退、再次进入
+和切回站立。它检查仿真时间、位置、两次换手和四条指令的动作段。建议使用至少 30 段能保持站立的
+SONIC v1.1 动作，每段 64 帧，包含两只手的目标。回放只验证控制链路。
+
 回放文件里的动作段用完后大脑进程退出，规划器随后因等不到新的一段进入失败状态并回到待命，
 所以 `planner_stop` 要排在动作段用完之前。厨房场景的任务判定记录在 driver 日志的
 `sim_scene_task.csv`，手指的位置和目标记录在 control 日志的 `control_aux_joint.csv`。

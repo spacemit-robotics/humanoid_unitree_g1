@@ -1,8 +1,10 @@
-# 视觉任务（GR00T + SONIC v1.1）
+# 连续移动操作仿真（GR00T + SONIC v1.1）
 
-仿真中的大小脑链路：大脑进程 `vla_runtime` 运行 GR00T N1.7，输入头部相机图像、本体状态和任务
-指令，输出 SONIC v1.1 解码器的隐变量和 Dex3-1 手指目标；control 里的“SONIC v1.1 运控”
-跟踪策略经规划器“GR00T 视觉任务”接收并执行。策略和规划器都配置为 `enabled_in: [sim]`。
+在同一场景里可以遥控行走、播放动作、进入移动操作并连续下达指令。进入、换指令、停止、继续和退出
+都保留仿真时间、机器人位置和物体状态。场景判定仅记日志，不会为下一条指令复位环境。
+
+`vla_runtime` 将相机图像、本体状态和指令交给 GR00T N1.7。control 中的“移动操作”规划器
+接收动作段，SONIC v1.1 解码身体动作，Dex3-1 执行手指目标。策略和规划器都仅在仿真下启用。
 进程间的数据流和消息格式见 `humanoid_common` 的 README“大脑进程（vla_runtime）”。
 
 以下命令在 SDK 根目录执行。
@@ -12,7 +14,7 @@
 | 路径（相对机型目录） | 内容 |
 | --- | --- |
 | `policy/sonic_v1_1/model_encoder_int8.onnx`、`model_decoder_int8.onnx` | SONIC v1.1 编码器和解码器，由 LocoManiLab 的 `external/g1_backend/checkpoints/sonic/v1_1/g1/` 中的模型做 INT8 动态量化得到，x86_64 和 K3 共用 |
-| `policy/sonic/standing/` | 待命参考，与 SONIC 运控共用 |
+| `policy/sonic/references/standing/` | 待命参考，与 SONIC 运控共用 |
 | `policy/gr00t_n17/model.gguf`、`policy/gr00t_n17/mmproj.gguf` | GR00T N1.7 配套的两个文件，分别对应 `vla_runtime.model.assets` 和 `auxiliary` |
 
 `download_models_g1.sh` 不下载这两套权重。单独准备 SONIC v1.1。在线推理还需将
@@ -26,7 +28,7 @@ K3 上按 `components/model_zoo/vla/README.md` 安装配套的 `mtmd-vla.h`、`l
 
 ## 场景
 
-`run_g1.sh` 和 `run_driver_g1.sh` 用选项选择场景，场景不改变所选模型。平地场景随仓库提供。首次使用移动操作场景时，在 SDK 根目录执行：
+`run_g1.sh` 和 `run_driver_g1.sh` 用选项选择场景，场景决定可用的机器人模型和物体。平地场景随仓库提供。首次使用移动操作场景时，在 SDK 根目录执行：
 
 ```bash
 bash application/native/humanoid_unitree_g1/scripts/download_scenes_g1.sh locomanilab
@@ -42,7 +44,7 @@ bash application/native/humanoid_unitree_g1/scripts/download_scenes_g1.sh locoma
 
 其它任务按 `resources/scenes/locomanilab/manifest.json` 的 `xml` 文件名去掉 `scene_lml_` 和 `.xml`
 选择，例如 `run_g1.sh --sim --lml=ithor_bedroom_open_drawer_329`。此选项只选择仿真环境，
-规划器指令仍需与任务匹配。清单中 `success_check` 为空的场景没有 SDK 自动成功判定。
+指令应与当前环境匹配，网页不会根据指令自动换场景。清单中 `success_check` 为空的场景没有 SDK 自动成功判定。
 Holodeck 117 省略了两幅仅限非商业使用的挂画，素材来源与授权见包内 `scenes/locomanilab/NOTICE.txt`。
 
 用启动选项选择场景：窗口里按 `Tab` 的场景菜单只在同一机器人模型、同一仿真步长的场景间
@@ -53,6 +55,10 @@ Holodeck 117 省略了两幅仅限非商业使用的挂画，素材来源与授�
 中声明，每只手按 Dex3 电机顺序排列（thumb_0、thumb_1、thumb_2、index_0、index_1、
 middle_0、middle_1）。场景里没有手指执行器时这组配置不起作用。头部相机 `head_camera`
 固定在躯干上，经 `simulation.mujoco.cameras` 发布为相机流 `ego_view`（320×240，20 fps）。
+
+选择上述场景时预载两组手部几何。平时显示假手，进入移动操作时切换到灵巧手，退出时手指先回到
+默认位置，再恢复假手。切换同步更新碰撞、窗口和相机画面，保留关节、执行器和惯量。默认平地模型
+缺少灵巧手，进入时会提示选择带灵巧手的场景。在仿真启动时就选好环境即可。
 
 ### 从源码导出单个场景（可选）
 
@@ -80,7 +86,7 @@ PYTHONNOUSERSITE=1 python -u application/native/humanoid_unitree_g1/scripts/expo
 单机，使用回放的动作段（不加载 GR00T）：
 
 ```bash
-run_g1.sh --sim --kitchen                                        # 终端 1
+run_g1.sh --sim --kitchen --no-tui                            # 终端 1
 run_vla_g1.sh --replay chunks.npz --replay-latency 400          # 终端 2
 ```
 
@@ -98,16 +104,24 @@ run_vla_g1.sh
 并把 K3 上 `vla_runtime.camera.endpoint` 改为 PC 的地址；规划器与大脑进程在同一台机器上，
 `state_endpoint` 和 `action_endpoint` 不用改。
 
-操作步骤：
+## 网页操作
 
-1. `DAMP → 选择“SONIC v1.1 运控” → HOME → ZERO → RL`，机器人跟踪静态参考站立待命。
-2. TUI 按 `N` 打开规划器列表，选择“GR00T 视觉任务”并启动。TUI 的启动请求不带参数，规划器
-   使用 `command.presets` 的第一项（打开冰箱门）作为任务指令，在 `first_chunk_timeout`（10 s）
-   内收到第一段动作后进入运行。
-3. 按 `C` 停止规划器，机器人回到待命参考，手指回到 `default_pos`。
+1. 打开[本机控制页](http://127.0.0.1:8766/)，接管控制。按正常流程进入 DAMP，选择“SONIC v1.1 运控”，
+   经 HOME、ZERO 进入 RL。也可从兼容的站立策略在线切入。先结束正在执行的交互动作或步态规划器。
+2. 点“进入移动操作”。状态变为“等待指令”，此时可一直站立等待，规划器不会自动发送第一条预设。
+3. 点“走到冰箱前”“开冰箱”“关冰箱”“拉开抽屉”或“关抽屉”，也可输入指令并发送。中文预设
+   转为配置里的英文提示词，其他文本直接交给模型，建议用英文，最多 255 字节。“等待动作”表示
+   尚未收到可用的动作段，“执行中”表示已收到动作段。回放按文件顺序供给动作，无法验证语言理解。
+4. 运行中直接发新指令即可替换旧指令。点“停止动作”会撤销动作，回到站立、手指松开，仍留在移动操作。
+   点“继续”从当前观测重新发起上一条指令。抓取状态可能已改变。输入“停止”或“继续”也可执行对应操作。
+   键盘焦点在输入框外时，按空格可以停止当前指令。
+5. 点“退出移动操作”交还控制，可继续使用交互动作、SONIC 规划行走或通用步态摇杆，随时再次进入。
+   控制权丢失也会停止指令规划器。
 
-最后一段动作播完后 0.5 s（`hold_timeout`）内没有新的一段，规划器进入失败状态并回到待命，
-RL 继续运行。
+发出指令后 10 s（`first_chunk_timeout`）内没有可用的首段，或末段播完 0.5 s（`hold_timeout`）
+后仍无新段，规划器进入失败状态并回到待命。检查大脑进程和连接后可重新进入。G1 使用 TCP 5580
+传输图像、5581 传输状态与指令、5582 传输动作段，跨机配置时需同步对应两端。若只启动仿真，
+网页可以进入待命，但不能执行指令。
 
 SONIC v1.1 待命时每步运行编码器和解码器，GR00T 接管后只运行解码器。推理超过 20 ms 的期限并连续超时
 后报 `policy/command_timeout`，进入 SAFETY。K3 上 GR00T 与 SONIC 共用内存带宽，模型用 INT8 版本，

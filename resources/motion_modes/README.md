@@ -16,7 +16,7 @@
 | 感知运控（Hiking） | `hiking` | 使用深度相机输入，按速度指令行走 | 无 |
 | 地形运控（Watch Your Step） | `watch_your_step` | 使用局部高程图和骨盆速度，窗口显示两个预测落脚采样区 | 无 |
 | [BFM-Zero 运控](../../docs/bfm_zero_sim.md) | `bfm_zero` | 自然站立，等待动作或通用步态摇杆启动 | 两端共有 11 项定时动作，仿真另有 2 项定时动作和 5 项保持动作 |
-| SONIC v1.1 运控 | `sonic_v1_1` | 使用中性姿态静态参考站立，等待规划器启动 | 平稳站立；规划器“GR00T 视觉任务” |
+| SONIC v1.1 运控 | `sonic_v1_1` | 使用中性姿态静态参考站立，等待规划器启动 | 共用 SONIC 动作目录、规划行走、通用步态摇杆，另支持移动操作 |
 
 SONIC 和 SuperMimic 还可从动作列表点播扭扭舞、热身、街舞、查尔斯顿 2、太极、江南 Style、樱花胜利摇摆、迪斯科摇摆和复古扭步。其中热身、太极和江南 Style 仅在仿真中开放。
 
@@ -108,10 +108,10 @@ SONIC encoder 和 decoder 复用 `g1_cpu_runtime`：CPU 推理、2 线程、关�
 SONIC v1.1 运控使用 SONIC v1.1 的 `model_encoder_int8.onnx` 和
 `model_decoder_int8.onnx`
 （`policy/sonic_v1_1/`），观测、增益、默认姿态和动作尺度与 SONIC 运控相同，隐变量空间为
-`sonic_v1_1`。规划器“GR00T 视觉任务”（`gr00t`，类型 `latent_stream`）运行期间，解码器直接
+`sonic_v1_1`。“移动操作”（`gr00t`，类型 `latent_stream`）待命期间跟踪站立参考，收到动作段后解码器直接
 使用大脑进程给出的隐变量，不再编码参考动作；同一段数据里的手指目标经
 `robot_base.auxiliary_joints` 下发给 Dex3-1 灵巧手。模型、场景和启动方式见
-[视觉任务说明](../../docs/vision_task.md)。
+[移动操作说明](../../docs/vision_task.md)。
 
 SuperMimic 使用 SuperMimic-Repro-Sim2Real 的 `e13i_0291000` 模型，
 以 50 Hz 推理（`infer_decimation: 1`），复用 `g1_cpu_runtime`。
