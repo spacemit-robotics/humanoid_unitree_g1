@@ -2,7 +2,7 @@
   <!-- The scene builder appends the movable bodies and their assets to this room. -->
   <include file="g1_29dof_dex3_rev_1_0.xml"/>
   <compiler angle="radian" meshdir="../meshes" inertiagrouprange="3 3"/>
-  <option timestep=".001" cone="elliptic" impratio="20"/>
+  <option timestep=".001" cone="elliptic" impratio="20" density="1.2" viscosity=".00002"/>
   <statistic center="0 0 .8" extent="4"/>
   <visual>
     <map znear=".001"/>
@@ -22,7 +22,7 @@
   <default>
     <default class="lab_static">
       <geom type="box" group="2" density="0" material="lab_wall"/>
-      <default class="lab_leg"><geom size=".035 .035 .345" material="lab_steel"/></default>
+      <default class="lab_leg"><geom material="lab_steel"/></default>
     </default>
   </default>
   <worldbody>
@@ -32,23 +32,27 @@
       <!-- Open back for the chase camera. The fridge faces the spawn at the origin. -->
       <geom pos="2.97 0 1.23" size=".06 3.12 1.23"/>
       <geom pos="2.90 0 2.12" size=".01 3.12 .09" material="lab_teal"/>
-      <replicate count="2" offset="0 5.64 0">
-        <geom pos=".18 -2.58 .51" size="2.73 .06 .51"/>
-        <geom pos=".18 -2.58 1.04" size="2.73 .06 .02" material="lab_teal"/>
-      </replicate>
-      <!-- Laptop on the left, two separate basket tasks on the right. -->
-      <geom name="laptop_desk" pos="0 2.12 .7225" size=".84 .38 .0325" material="lab_wood"/>
-      <replicate count="2" offset="1.48 0 0">
-        <replicate count="2" offset="0 .58 0">
-          <geom class="lab_leg" pos="-.74 1.83 .345"/>
-        </replicate>
-      </replicate>
-      <geom name="basket_desk" pos="0 -2.12 .7225" size="1.72 .38 .0325" material="lab_wood"/>
-      <replicate count="2" offset="3.24 0 0">
-        <replicate count="2" offset="0 .58 0">
-          <geom class="lab_leg" pos="-1.62 -2.41 .345"/>
-        </replicate>
-      </replicate>
+      <!-- Explicit geoms keep the full scene_init valid during MuJoCo compilation. -->
+      <geom pos=".18 -2.58 .51" size="2.73 .06 .51"/>
+      <geom pos=".18 -2.58 1.04" size="2.73 .06 .02" material="lab_teal"/>
+      <geom pos=".18 3.06 .51" size="2.73 .06 .51"/>
+      <geom pos=".18 3.06 1.04" size="2.73 .06 .02" material="lab_teal"/>
+      <!-- Match the height and front edge of each task's original support. -->
+      <geom name="laptop_desk" pos="0 2.17391 .68311" size=".84 .32859 .016797" material="lab_wood"/>
+      <geom class="lab_leg" pos="-.74 1.93 .33316" size=".035 .035 .33316"/>
+      <geom class="lab_leg" pos="-.74 2.41 .33316" size=".035 .035 .33316"/>
+      <geom class="lab_leg" pos=".74 1.93 .33316" size=".035 .035 .33316"/>
+      <geom class="lab_leg" pos=".74 2.41 .33316" size=".035 .035 .33316"/>
+      <geom name="food_desk" pos=".9 -2.09907 .579117" size=".64 .31134 .03878" material="lab_wood"/>
+      <geom class="lab_leg" pos=".35 -2.32 .27017" size=".035 .035 .27017"/>
+      <geom class="lab_leg" pos=".35 -1.87 .27017" size=".035 .035 .27017"/>
+      <geom class="lab_leg" pos="1.45 -2.32 .27017" size=".035 .035 .27017"/>
+      <geom class="lab_leg" pos="1.45 -1.87 .27017" size=".035 .035 .27017"/>
+      <geom name="book_desk" pos="-.9 -2.145 .663722" size=".64 .36668 .086278" material="lab_wood"/>
+      <geom class="lab_leg" pos="-1.45 -2.41 .28872" size=".035 .035 .28872"/>
+      <geom class="lab_leg" pos="-1.45 -1.88 .28872" size=".035 .035 .28872"/>
+      <geom class="lab_leg" pos="-.35 -2.41 .28872" size=".035 .035 .28872"/>
+      <geom class="lab_leg" pos="-.35 -1.88 .28872" size=".035 .035 .28872"/>
     </frame>
   </worldbody>
   <contact/>

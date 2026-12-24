@@ -103,7 +103,7 @@ python3 -B application/native/humanoid_unitree_g1/tests/policies/test_mobile_man
 SONIC v1.1 动作，每段 64 帧，包含两只手的目标。回放只验证控制链路。
 
 在安装场景包后，可用以下两条命令验证移动操作场景。第一条需要 Python MuJoCo 3.4 和 NumPy，
-独立检查办公室与操作场景分离、相机、家具行程与桌面物体静置稳定性。第二条使用 SDK 进程验证连续控制。
+独立检查办公室与操作场景分离、相机、五个工位与原场景的相对位姿、桌沿碰撞、家具行程与桌面物体静置稳定性。第二条使用 SDK 进程验证连续控制。
 
 ```bash
 python3 -B application/native/humanoid_unitree_g1/tests/policies/test_locomanilab_scene.py

@@ -538,8 +538,8 @@ motion_planners:
         - {group: 冰箱, key: approach_fridge, sim_goal: 1, display_name: 走到冰箱前, aliases: [靠近冰箱, 走到冰箱前面, 走到冰箱旁边, 去冰箱前], instruction: "walk over to the fridge and stand next to it"}
         - {group: 冰箱, key: open_fridge, sim_goal: 2, display_name: 开冰箱, aliases: [打开冰箱, 打开冰箱门, 把冰箱打开], instruction: "open the fridge door in front of you"}
         - {group: 冰箱, key: close_fridge, sim_goal: 3, display_name: 关冰箱, aliases: [关上冰箱, 关闭冰箱, 关上冰箱门, 把冰箱关上], instruction: "close the fridge door in front of you"}
-        - {group: 抽屉柜, key: open_drawer, sim_goal: 4, display_name: 拉开抽屉, aliases: [打开抽屉, 开抽屉, 把抽屉拉开], instruction: "open the drawer in front of you"}
-        - {group: 抽屉柜, key: close_drawer, sim_goal: 5, display_name: 关抽屉, aliases: [关上抽屉, 关闭抽屉, 把抽屉关上], instruction: "close the drawer in front of you"}
+        - {group: 抽屉柜, key: open_drawer, sim_goal: 4, display_name: 拉开抽屉, aliases: [打开抽屉, 开抽屉, 把抽屉拉开], instruction: "Open the dresser drawer closest to the desk."}
+        - {group: 抽屉柜, key: close_drawer, sim_goal: 5, display_name: 关抽屉, aliases: [关上抽屉, 关闭抽屉, 把抽屉关上], instruction: "Close the dresser drawer closest to the desk."}
         - {group: 笔记本, key: open_laptop, sim_goal: 6, display_name: 打开电脑, aliases: [打开笔记本, 打开笔记本电脑, 打开电脑盖], instruction: "open the laptop lid in front of you"}
         - {group: 笔记本, key: close_laptop, sim_goal: 7, display_name: 合上电脑, aliases: [合上笔记本, 合上笔记本电脑, 合上电脑盖], instruction: "close the laptop lid in front of you"}
         - {group: 置物篮, key: food_into_basket, sim_goal: 8, display_name: 盒装食品入篮, aliases: [把食品放进篮子, 把盒装食品放进篮子, 把盒装食品放进篮子里], instruction: "put the boxed food in the basket"}

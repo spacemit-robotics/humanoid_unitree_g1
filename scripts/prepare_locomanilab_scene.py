@@ -8,7 +8,10 @@ import tempfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-# MuJoCo body pivots (metres, wxyz). The two worktops are 0.755 m high.
+# MuJoCo body pivots (metres, wxyz). Rotate the original table tasks about the
+# robot's start pose. The robot faces +Y at (0, 1.5) for the laptop and -Y at
+# (+0.9, -1.5) and (-0.9, -1.5) for food and book. Lift the basket props by
+# 0.7-1.9 mm from the packed poses to clear initial tabletop penetrations.
 STATIONS = {
     "ithor_kitchen_open_fridge_13": [
         ("refrigerator_", "2.30 0 .875629", "1 1 -1 -1"),
@@ -17,21 +20,41 @@ STATIONS = {
         ("chestofdrawers_", "2.34 1.78 .490518", "1 1 -1 -1"),
     ],
     "holodeck_open_laptop_117": [
-        ("laptop_", "0 2.12 .831", "1 1 0 0"),
+        ("laptop_", ".025388 1.980420 .774781", ".70710678 .70710678 0 0"),
     ],
     "ithor_bedroom_boxed_food_into_basket_329": [
-        ("receptacle_main", ".72 -2.12 .759", "1 0 0 0"),
-        ("item_main", "1.06 -2.08 .798", "1 0 0 -1"),
+        ("receptacle_main", "1.019352 -1.90 .62036", "1 0 0 0"),
+        ("item_main", ".780648 -1.90 .65922", ".70710678 0 0 -.70710678"),
     ],
     "ithor_living_room_book_into_basket_209": [
-        ("basket_main", "-1.1 -2.15 .758", "1 0 0 0"),
-        ("book_main", "-.72 -2.10 .858", "1 -1 0 0"),
+        ("basket_main", "-.7977 -1.8662 .75158", "1 0 0 0"),
+        ("book_main", "-1.0977 -1.9062 .85163", ".5 -.5 .5 -.5"),
     ],
 }
 
 
-def add_station(scene, source, placements, assets):
+def initial_positions(source, qpos):
+    """Read the v1 pack's scene_init in MJCF joint order, after the included G1."""
+    key = source.find("keyframe/key[@name='scene_init']")
+    if key is None or not key.get("qpos"):
+        raise ValueError("Missing LocoManiLab scene_init positions")
+    values = key.get("qpos").split()
+    offset = 7 + 29 + 14  # floating base, body and Dex3
+    if not qpos:
+        qpos.extend(values[:offset])
+    positions = {}
+    for joint in source.find("worldbody").iter("joint"):
+        width = {"free": 7, "ball": 4}.get(joint.get("type"), 1)
+        positions[joint] = values[offset:offset + width]
+        offset += width
+    if offset != len(values):
+        raise ValueError("Unexpected LocoManiLab scene_init layout")
+    return positions
+
+
+def add_station(scene, source, placements, assets, qpos):
     """Keep local joints, collision meshes and self-contact exclusions of each selected subtree."""
+    initial = initial_positions(source, qpos)
     bodies = source.findall("worldbody/frame/body")
     names = set()
     needed = set()
@@ -41,6 +64,10 @@ def add_station(scene, source, placements, assets):
             raise ValueError(f"Expected one {prefix} body, found {len(matches)}")
         body = matches[0]
         body.attrib.update(pos=position, quat=rotation)
+        # Free objects use their room pose. Hinges and sliders retain the source
+        # task's initial values, including the ajar fridge and closed laptop.
+        for joint in body.iter("joint"):
+            qpos.extend(position.split() + rotation.split() if joint.get("type") == "free" else initial[joint])
         names.update(node.get("name") for node in body.iter("body"))
         for geom in body.iter("geom"):
             if geom.get("group") == "1":
@@ -110,9 +137,11 @@ def prepare(xml_dir):
     """Write only a complete, changed MJCF. No model assets or benchmark resets are copied."""
     scene = ET.parse(xml_dir / "locomanilab_room.xml").getroot()
     assets = {}
+    qpos = []
     for task, placements in STATIONS.items():
         source = ET.parse(xml_dir / f"scene_lml_{task}.xml")
-        add_station(scene, source, placements, assets)
+        add_station(scene, source, placements, assets, qpos)
+    ET.SubElement(ET.SubElement(scene, "keyframe"), "key", name="scene_init", qpos=" ".join(qpos))
     add_goals(scene)
     target = xml_dir / "scene_locomanilab.xml"
     content = ET.tostring(scene, encoding="utf-8")
