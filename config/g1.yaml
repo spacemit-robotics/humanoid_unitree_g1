@@ -533,16 +533,17 @@ motion_planners:
     command:
       instruction_mode: true  # 空指令只进入或保持待命；切换指令不重置场景。
       presets:
+        # sim_goal 对应组合场景的 sim_goal_N。未定义条件的场景仍由用户手动停止。
         # 网页显示名也是口令。其余说法只做整句匹配，不改变模型的固定英文输入。
-        - {group: 冰箱, key: approach_fridge, display_name: 走到冰箱前, aliases: [靠近冰箱, 走到冰箱前面, 走到冰箱旁边, 去冰箱前], instruction: "walk over to the fridge and stand next to it"}
-        - {group: 冰箱, key: open_fridge, display_name: 开冰箱, aliases: [打开冰箱, 打开冰箱门, 把冰箱打开], instruction: "open the fridge door in front of you"}
-        - {group: 冰箱, key: close_fridge, display_name: 关冰箱, aliases: [关上冰箱, 关闭冰箱, 关上冰箱门, 把冰箱关上], instruction: "close the fridge door in front of you"}
-        - {group: 抽屉柜, key: open_drawer, display_name: 拉开抽屉, aliases: [打开抽屉, 开抽屉, 把抽屉拉开], instruction: "open the drawer in front of you"}
-        - {group: 抽屉柜, key: close_drawer, display_name: 关抽屉, aliases: [关上抽屉, 关闭抽屉, 把抽屉关上], instruction: "close the drawer in front of you"}
-        - {group: 笔记本, key: open_laptop, display_name: 打开电脑, aliases: [打开笔记本, 打开笔记本电脑, 打开电脑盖], instruction: "open the laptop lid in front of you"}
-        - {group: 笔记本, key: close_laptop, display_name: 合上电脑, aliases: [合上笔记本, 合上笔记本电脑, 合上电脑盖], instruction: "close the laptop lid in front of you"}
-        - {group: 置物篮, key: food_into_basket, display_name: 盒装食品入篮, aliases: [把食品放进篮子, 把盒装食品放进篮子, 把盒装食品放进篮子里], instruction: "put the boxed food in the basket"}
-        - {group: 置物篮, key: book_into_basket, display_name: 书本入篮, aliases: [把书放进篮子, 把书放进篮子里, 把书放到篮子里], instruction: "pick up the book and place it in the basket"}
+        - {group: 冰箱, key: approach_fridge, sim_goal: 1, display_name: 走到冰箱前, aliases: [靠近冰箱, 走到冰箱前面, 走到冰箱旁边, 去冰箱前], instruction: "walk over to the fridge and stand next to it"}
+        - {group: 冰箱, key: open_fridge, sim_goal: 2, display_name: 开冰箱, aliases: [打开冰箱, 打开冰箱门, 把冰箱打开], instruction: "open the fridge door in front of you"}
+        - {group: 冰箱, key: close_fridge, sim_goal: 3, display_name: 关冰箱, aliases: [关上冰箱, 关闭冰箱, 关上冰箱门, 把冰箱关上], instruction: "close the fridge door in front of you"}
+        - {group: 抽屉柜, key: open_drawer, sim_goal: 4, display_name: 拉开抽屉, aliases: [打开抽屉, 开抽屉, 把抽屉拉开], instruction: "open the drawer in front of you"}
+        - {group: 抽屉柜, key: close_drawer, sim_goal: 5, display_name: 关抽屉, aliases: [关上抽屉, 关闭抽屉, 把抽屉关上], instruction: "close the drawer in front of you"}
+        - {group: 笔记本, key: open_laptop, sim_goal: 6, display_name: 打开电脑, aliases: [打开笔记本, 打开笔记本电脑, 打开电脑盖], instruction: "open the laptop lid in front of you"}
+        - {group: 笔记本, key: close_laptop, sim_goal: 7, display_name: 合上电脑, aliases: [合上笔记本, 合上笔记本电脑, 合上电脑盖], instruction: "close the laptop lid in front of you"}
+        - {group: 置物篮, key: food_into_basket, sim_goal: 8, display_name: 盒装食品入篮, aliases: [把食品放进篮子, 把盒装食品放进篮子, 把盒装食品放进篮子里], instruction: "put the boxed food in the basket"}
+        - {group: 置物篮, key: book_into_basket, sim_goal: 9, display_name: 书本入篮, aliases: [把书放进篮子, 把书放进篮子里, 把书放到篮子里], instruction: "pick up the book and place it in the basket"}
 
 # ============================================================
 # 大脑进程 vla_runtime（GR00T N1.7 + SONIC v1.1 隐变量接口）
@@ -1985,6 +1986,7 @@ transport:
     control_port: 8801  # control → driver 发送控制命令
     hmi_port: 8802      # hmi → control 发送键盘命令
     status_port: 8803   # control → hmi 回传真实 FSM/策略/速度
+    feedback_port: 8804 # driver → hmi 反馈，含仿真场景条件
 
   shm:  # 共享内存通信专属参数（仅限单机多进程）
     prefix: "g1"        # 通道：state / control / hmi / status

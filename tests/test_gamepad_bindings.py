@@ -203,6 +203,7 @@ class GamepadBindingsTest(unittest.TestCase):
         self.assertEqual([p["key"] for p in presets],
                          ["approach_fridge", "open_fridge", "close_fridge", "open_drawer", "close_drawer",
                           "open_laptop", "close_laptop", "food_into_basket", "book_into_basket"])
+        self.assertEqual([p["sim_goal"] for p in presets], list(range(1, 10)))
         self.assertEqual(len({p["group"] for p in presets}), 4)
         self.assertTrue(all(p["instruction"].isascii() for p in presets))
         # The simulation harness assigns temporary ports. Check the shipped configuration too.

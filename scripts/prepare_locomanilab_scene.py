@@ -74,6 +74,38 @@ def add_station(scene, source, placements, assets):
         raise ValueError(f"Missing asset definitions: {sorted(needed)}")
 
 
+def add_goals(scene):
+    """Live conditions for the nine demo presets. Each starts with the dwell time in seconds."""
+    custom = ET.SubElement(scene, "custom")
+
+    def goal(slot, condition):
+        ET.SubElement(custom, "text", name=f"sim_goal_{slot}", data=condition)
+
+    def joints(prefix, kind, count):
+        names = [joint.get("name") for body in scene.findall("worldbody/body")
+                 if body.get("name", "").startswith(prefix) for joint in body.iter("joint")
+                 if joint.get("type", "hinge") == kind]
+        if len(names) != count:
+            raise ValueError(f"Expected {count} {kind} joints for {prefix}")
+        return " ".join(names)
+
+    doors = joints("refrigerator_", "hinge", 2)
+    drawers = joints("chestofdrawers_", "slide", 4)
+    lid = joints("laptop_", "hinge", 1)
+    # Stand in front of the doors (front edge x ~1.88 m), leaving room to settle.
+    goal(1, "0.04 box pelvis world 1.47 0 .8 .40 .58 .25")
+    goal(2, f"0.15 max_ge .50 {doors}")
+    goal(3, f"0.15 max_le .08 {doors}")
+    goal(4, f"0.15 max_ge .50 {drawers}")
+    goal(5, f"0.15 max_le .08 {drawers}")
+    # The laptop is open at zero, closed at the upper limit.
+    goal(6, f"0.15 max_le .30 {lid}")
+    goal(7, f"0.15 max_ge .90 {lid}")
+    # Local coordinates follow the baskets even when they move.
+    goal(8, "0.4 box item_main receptacle_main 0 0 .065 .105 .080 .055")
+    goal(9, "0.4 box book_main basket_main 0 0 .080 .123 .092 .076")
+
+
 def prepare(xml_dir):
     """Write only a complete, changed MJCF. No model assets or benchmark resets are copied."""
     scene = ET.parse(xml_dir / "locomanilab_room.xml").getroot()
@@ -81,6 +113,7 @@ def prepare(xml_dir):
     for task, placements in STATIONS.items():
         source = ET.parse(xml_dir / f"scene_lml_{task}.xml")
         add_station(scene, source, placements, assets)
+    add_goals(scene)
     target = xml_dir / "scene_locomanilab.xml"
     content = ET.tostring(scene, encoding="utf-8")
     if target.is_file() and target.read_bytes() == content:
