@@ -5,6 +5,7 @@
 from importlib.util import find_spec
 import json
 from pathlib import Path
+import sys
 import tempfile
 import tomllib
 from types import SimpleNamespace
@@ -27,6 +28,83 @@ class SiteProfiles(unittest.TestCase):
         self.site = Path(directory.name)
         self.draft = self.site / "draft"
         g1_site.init(self.site)
+
+    def set_asr(self, settings):
+        path = self.draft / "voicekit.json"
+        voice = json.loads(path.read_text())
+        voice["audio"]["asr"] = settings
+        path.write_text(json.dumps(voice))
+
+    def rollback(self):
+        args = ["g1_site.py", "rollback", "--site", str(self.site),
+                "--voicekitd", "/opt/bin/voicekitd", "--stop-source", "remote"]
+        with patch.object(sys, "argv", args):
+            g1_site.main()
+
+    def check_release(self, local):
+        current = self.site / "current"
+        conf = self.site / "g1-qwen3-asr.conf"
+        self.assertEqual(conf.resolve(strict=True), current.resolve() / conf.name)
+        self.assertEqual((current / "qwen3-asr.json").is_file(), local)
+        for directive in ("Wants=g1-agent-asr.service", "After=g1-agent-asr.service", "NO_PROXY=", "no_proxy="):
+            self.assertEqual(directive in conf.read_text(), local, directive)
+        self.assertIn("UnsetEnvironment=LLM_API_KEY", conf.read_text())
+        return current.resolve()
+
+    def test_remote_reinstall_and_bidirectional_rollback(self):
+        with patch.object(g1_site, "validate"):
+            g1_site.install(self.site, "/opt/bin/voicekitd", "remote", ("usb-SPV", "0"))
+            local = self.check_release(True)
+            usb = (self.site / "g1-usb-audio.conf").read_text()
+            # Upgrade the original unversioned drop-in without replacing the user's systemd link.
+            conf = self.site / "g1-qwen3-asr.conf"
+            old = conf.read_text()
+            conf.unlink()
+            conf.write_text(old)
+            self.set_asr({**g1_site.QWEN, "endpoint": "https://example.invalid/v1/chat/completions"})
+            g1_site.install(self.site, "/opt/bin/voicekitd", "remote")
+            remote = self.check_release(False)
+            self.rollback()
+            self.assertEqual(self.check_release(True), local)
+            self.rollback()
+            self.assertEqual(self.check_release(False), remote)
+            self.assertEqual((self.site / "g1-usb-audio.conf").read_text(), usb)
+
+    def test_rollback_to_legacy_release_without_generated_files(self):
+        for model in ("sensevoice", "qwen3-asr"):
+            with self.subTest(model=model), patch.object(g1_site, "validate"):
+                self.set_asr({"model": model})
+                legacy = self.site / ("release-" + model)
+                legacy.mkdir()
+                for name in g1_site.FILES:
+                    (legacy / name).write_bytes((self.draft / name).read_bytes())
+                g1_site.activate(self.site, legacy)
+                self.set_asr({"model": "sensevoice" if model == "qwen3-asr" else "qwen3-asr"})
+                g1_site.install(self.site, "/opt/bin/voicekitd", "remote")
+                current = self.check_release(model != "qwen3-asr")
+                self.rollback()
+                restored = self.check_release(model == "qwen3-asr")
+                self.assertEqual((self.site / "previous").resolve(), current)
+                self.assertEqual((restored / "voicekit.json").read_bytes(), (legacy / "voicekit.json").read_bytes())
+                self.assertEqual({f.name for f in legacy.iterdir()}, set(g1_site.FILES))
+
+    def test_failed_migration_keeps_current_and_custom_drop_in(self):
+        with patch.object(g1_site, "validate") as validate:
+            g1_site.install(self.site, "/opt/bin/voicekitd", "remote")
+            current = self.check_release(True)
+            self.set_asr({"model": "sensevoice"})
+            validate.side_effect = ValueError("invalid draft")
+            with self.assertRaisesRegex(ValueError, "invalid draft"):
+                g1_site.install(self.site, "/opt/bin/voicekitd", "remote")
+            self.assertEqual(self.check_release(True), current)
+            validate.side_effect = None
+            conf = self.site / "g1-qwen3-asr.conf"
+            conf.unlink()
+            conf.write_text("# manually managed")
+            with self.assertRaisesRegex(ValueError, "g1-qwen3-asr.conf"):
+                g1_site.install(self.site, "/opt/bin/voicekitd", "remote")
+            self.assertEqual(conf.read_text(), "# manually managed")
+            self.assertEqual((self.site / "current").resolve(), current)
 
     def test_preserve_then_upgrade_legacy_site(self):
         audio = self.draft / "voicekit.json"

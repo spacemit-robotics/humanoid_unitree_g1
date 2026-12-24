@@ -32,6 +32,15 @@ QWEN = {
     "model": "qwen3-asr", "endpoint": "http://127.0.0.1:8063/v1/chat/completions",
     "server_model": "qwen3-asr", "timeout": 12,
 }
+ASR_DROP_IN = "g1-qwen3-asr.conf"
+LOCAL_ASR = """[Unit]
+Wants=g1-agent-asr.service
+After=g1-agent-asr.service
+
+[Service]
+Environment=NO_PROXY=127.0.0.1,localhost no_proxy=127.0.0.1,localhost
+UnsetEnvironment=LLM_API_KEY
+"""
 # VoiceKit replaces (rather than extends) built-in aliases when this field is present.
 ALIASES = ("小金小金 小建小建 小静小建 小静小静 小晶小晶 小鲸小鲸 小井小井 小新小新 小鑫小鑫 小近小近 "
            "小劲小劲 小丁小丁 小姐小姐 想金小金 响金响金 向金向金 小心小心 嗯 Tentu Bien 小晋小晋").split()
@@ -100,7 +109,8 @@ def wake_ack(path, prepare):
 
 def local_qwen(folder):
     asr = json.loads((folder / "voicekit.json").read_text())["audio"]["asr"]
-    return asr.get("model") == "qwen3-asr" and asr.get("endpoint") == QWEN["endpoint"]
+    # VoiceKit resolves an omitted endpoint from the native Qwen3-ASR preset.
+    return asr.get("model") == QWEN["model"] and asr.get("endpoint", QWEN["endpoint"]) == QWEN["endpoint"]
 
 
 def check_planner(folder, site):
@@ -218,14 +228,6 @@ RestartSec=4
 TimeoutStartSec=100
 TimeoutStopSec=15
 """
-        rendered["g1-qwen3-asr.conf"] = """[Unit]
-Wants=g1-agent-asr.service
-After=g1-agent-asr.service
-
-[Service]
-Environment=NO_PROXY=127.0.0.1,localhost no_proxy=127.0.0.1,localhost
-UnsetEnvironment=LLM_API_KEY
-"""
     if usb_audio:
         device, index = usb_audio
         if not re.fullmatch(r"usb-[a-zA-Z0-9._+-]+", device) or not re.fullmatch(r"0|[1-9][0-9]*", index):
@@ -240,44 +242,64 @@ ExecStart={guard} {daemon} --config {current}/voicekit.json
     return rendered
 
 
-def activate(site, release):
-    def link(name, target):
-        with tempfile.TemporaryDirectory(dir=site) as tmp:
-            new = Path(tmp) / name
-            new.symlink_to(target)
-            new.replace(site / name)
-
-    if (site / "current").is_symlink():
-        link("previous", (site / "current").resolve(strict=True))
-    link("current", release)
-
-
-def install(site, daemon, source, usb_audio=None):
-    # Unit paths are stable. Only the versioned config directory changes on rollback.
-    qwen3 = local_qwen(site / "draft")
-    rendered = units(site, daemon, source, usb_audio, qwen3=qwen3)
-    for name, text in rendered.items():
-        if (site / name).exists() and (site / name).read_text() != text:
-            raise ValueError(f"已有不同服务定义，请先核对 {name}")
+def link(site, name, target):
     with tempfile.TemporaryDirectory(dir=site) as tmp:
+        new = Path(tmp) / name
+        new.symlink_to(target)
+        new.replace(site / name)
+
+
+def activate(site, release):
+    if (site / "current").is_symlink():
+        link(site, "previous", (site / "current").resolve(strict=True))
+    link(site, "current", release)
+
+
+def install(site, daemon, source, usb_audio=None, *, previous=None):
+    # Keep the systemd link stable. Its dependencies and environment follow current.
+    drop_in = site / ASR_DROP_IN
+    target = Path("current") / ASR_DROP_IN
+    if drop_in.is_symlink():
+        if drop_in.readlink() != target:
+            raise ValueError(f"已有不同服务链接，请先核对 {drop_in}")
+    elif drop_in.exists() and (not drop_in.is_file() or drop_in.read_text() != LOCAL_ASR):
+        raise ValueError(f"已有不同服务定义，请先核对 {drop_in}")
+
+    with tempfile.TemporaryDirectory(dir=site) as tmp:
+        stage = Path(tmp)
         for name in FILES:
-            shutil.copyfile(site / "draft" / name, Path(tmp) / name)
+            shutil.copyfile((previous or site / "draft") / name, stage / name)
+        qwen3 = local_qwen(stage)
+        rendered = units(site, daemon, source, usb_audio, qwen3=qwen3)
+        for name, text in rendered.items():
+            if (site / name).exists() and (site / name).read_text() != text:
+                raise ValueError(f"已有不同服务定义，请先核对 {name}")
+        (stage / ASR_DROP_IN).write_text(LOCAL_ASR if qwen3 else "[Service]\nUnsetEnvironment=LLM_API_KEY\n")
         if qwen3:
             profile = dict(model="qwen3-asr", backend="gguf", a100_cores=[4, 5], threads=2)
-            (Path(tmp) / "qwen3-asr.json").write_text(json.dumps(profile) + "\n")
-        validate(Path(tmp), daemon, source)
-        release = site / ("release-" + Path(tmp).name)
-        Path(tmp).rename(release)
+            (stage / "qwen3-asr.json").write_text(json.dumps(profile) + "\n")
+        validate(stage, daemon, source)
+        # Reuse a matching release. Upgrade legacy snapshots in a copy, never in place.
+        if previous and (previous / "qwen3-asr.json").exists() == qwen3 and all(
+            (previous / f.name).is_file() and (previous / f.name).read_bytes() == f.read_bytes()
+            for f in stage.iterdir()
+        ):
+            release = previous
+        else:
+            release = site / ("release-" + stage.name)
+            stage.rename(release)
     for name, text in rendered.items():
         if not (site / name).exists():
             with (site / name).open("x") as unit:
                 unit.write(text)
+    if not drop_in.is_symlink():
+        link(site, ASR_DROP_IN, target)
     activate(site, release)
     if qwen3:
         print(f"已生成 {site}/g1-agent-asr.service 和 g1-qwen3-asr.conf，请按说明链接并加载")
     if usb_audio:
         print(f"已生成 {site}/g1-usb-audio.conf，请按说明链接到 g1-agent-voice.service.d/")
-    print(f"已生成 {site}/g1-agent.service 和 g1-agent-voice.service，未启用或重启服务")
+    print(f"已切换配置至 {release}，请重新加载用户服务定义（systemctl --user daemon-reload），未启用或重启服务")
 
 
 def main():
@@ -313,9 +335,7 @@ def main():
     previous = (site / "previous").resolve(strict=True)
     if previous.parent != site or not previous.name.startswith("release-"):
         raise ValueError("回退目标不在本机发布目录中")
-    validate(previous, daemon, args.stop_source)
-    activate(site, previous)
-    print(f"已切换配置至 {previous}，未重启服务")
+    install(site, daemon, args.stop_source, previous=previous)
 
 
 if __name__ == "__main__":

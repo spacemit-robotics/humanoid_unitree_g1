@@ -144,17 +144,26 @@ python g1_site.py check
 
 实机使用前，须先独立验证现场停止通道。按已验证的类型指定 `--stop-source estop` 或 `--stop-source remote`，该参数只用于声明。`g1_site.py install` 加上此参数会校验并生成 `g1-agent-voice.service` 和 `g1-agent.service`，原子切换 `current` 配置。用 `rollback` 和相同停止通道可切回 `previous`，只回退配置。工具不会启用、停止或重启用户服务。用户服务固定使用 `--real --listen`，需按本机环境管理用户会话和服务，可用管理页面授权。仅在本机具有人工控制凭据时，才可用同账号的 `g1_agent.py --real --unlock` 授权。
 
-首次在默认站点安装本机 Qwen3-ASR 时，安装器也会生成 `g1-agent-asr.service`、`g1-qwen3-asr.conf` 和发布目录内的 `qwen3-asr.json`。先按下节处理可选 USB 保护。下面的链接只需建立一次。已有同名手工服务或 `70-qwen3-asr.conf` 时先核对内容和配置路径，避免同时启两份服务。
+当 `audio.asr.model` 为 `qwen3-asr` 且省略 `endpoint` 或使用默认地址 `http://127.0.0.1:8063/v1/chat/completions` 时，安装器生成本机 `g1-agent-asr.service` 和发布目录内的 `qwen3-asr.json`。站点的 `g1-qwen3-asr.conf` 链接到 `current` 下的同名文件。改用远端地址或其他模型时，该文件不再声明本机 ASR 依赖，也不覆盖代理设置。回退到缺少这些文件的旧版本时，安装器从旧配置生成兼容副本，保留原发布目录。
+
+首次在默认站点使用本机识别时，按下节处理可选 USB 保护，并建立以下链接。已有同名手工服务或 `70-qwen3-asr.conf` 时先核对内容和配置路径，避免同时启两份服务。保留指向站点的链接，不要复制文件或链接到固定的 `release-*` 目录。
 
 ```bash
 site="$HOME/.config/g1-agent"
 systemctl --user link "$site/g1-agent.service" "$site/g1-agent-voice.service" "$site/g1-agent-asr.service"
 mkdir -p ~/.config/systemd/user/g1-agent-voice.service.d
 ln -s "$site/g1-qwen3-asr.conf" ~/.config/systemd/user/g1-agent-voice.service.d/70-qwen3-asr.conf
-systemctl --user daemon-reload
 ```
 
-确认实机掉电、无人持权且无动作后，运行 `systemctl --user restart g1-agent.service`。启动顺序为本机识别服务就绪、VoiceKit、Agent。检查 `systemctl --user status g1-agent-asr.service g1-agent-voice.service g1-agent.service` 和手机管理界面。回退旧版配置后同样重启整组服务，缺少本机 Qwen 配置的旧版本会跳过 ASR 单元。已在板上手工安装的独立服务需另外核对，安装器不覆盖用户服务目录。
+每次 `install` 或 `rollback` 后都要重新加载依赖。确认实机掉电、无人持权且无动作后，执行以下命令。
+
+```bash
+systemctl --user daemon-reload
+systemctl --user restart g1-agent.service
+systemctl --user status g1-agent-voice.service g1-agent.service
+```
+
+使用本机识别时，再检查 `systemctl --user status g1-agent-asr.service` 和手机管理界面。切回远端或其他模型时，本机 ASR 单元可以保留，正常情况下不再运行。已在板上手工安装的独立服务需另外核对，安装器不覆盖用户服务目录。
 
 ### 在手机查看识别过程
 
