@@ -442,7 +442,7 @@ class Session(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.body.authorized)
         self.assertEqual(self.op.status["automation"]["grant"], 0)
 
-    async def test_wave_round_trip_keeps_one_lease_and_grant(self):
+    async def test_wave_stays_on_sonic_and_releases_control(self):
         self.walk()
         await self.submit()
         await self.body.poll()
@@ -450,11 +450,36 @@ class Session(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.op.calls[-1], ("interaction", {"action": "wave_high"}))
         self.op.ack("FINISHED")
         await self.body.poll()
-        self.assertTrue(self.body.active)
-        await self.switched("stand")
-        self.assertEqual([op for op, _ in self.op.calls], ["acquire", "policy", "interaction", "policy", "release"])
+        self.assertEqual([op for op, _ in self.op.calls], ["acquire", "policy", "interaction", "release"])
+        self.assertEqual(self.body.policy, "sonic")
+        self.assertFalse(self.op.status["owns_control"])
         self.assertTrue(self.body.authorized)
         self.assertEqual(self.body.actions["wave-1"]["state"], "succeeded")
+
+    async def test_followup_wave_uses_supermimic_after_long_clap(self):
+        sonic = self.op.catalog["policies"][0]
+        sonic.update(switch_group="body", voice_action_policies=["supermimic_mode"])
+        keys = ["sm_clap", "sm_wave_high"]
+        self.op.catalog["policies"].append(dict(
+            name="supermimic_mode", switch_group="body", voice_action_policies=["sonic"],
+            voice_actions=keys, actions=[{"key": key} for key in keys],
+        ))
+        self.body.arm()
+        lease = await self.body.command(self.peer, "lease.acquire", {})
+        for name, key in (("clap_long", "sm_clap"), ("wave", "sm_wave_high")):
+            args = dict(action_key=name, epoch=lease["epoch"], capability_id=name, args={})
+            await self.body.command(self.peer, "action.submit", args)
+            await self.body.poll()
+            if name == "clap_long":
+                await self.switched("supermimic_mode")
+            self.assertEqual(self.op.calls[-1], ("interaction", {"action": key}))
+            self.op.ack("FINISHED")
+            await self.body.poll()
+            self.assertEqual(self.body.actions[name]["state"], "succeeded")
+            self.assertTrue(self.body.state()["motion_ready"])
+        self.assertEqual([op for op, _ in self.op.calls], [
+            "acquire", "policy", "interaction", "release", "acquire", "interaction", "release",
+        ])
 
     async def test_no_fallback_outside_group_or_missing_action(self):
         self.walk()

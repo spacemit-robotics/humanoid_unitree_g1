@@ -285,7 +285,6 @@ class Body:
             self.returned_at = None
             self.handover = None
             self.motion_id = None
-            self.origin = self.policy
             self.switch_to = None
             self.changed()
         return dict(action_key=key, state=record["state"])
@@ -526,7 +525,7 @@ class Body:
             # The controller acknowledges installation before the G1's 0.5 s blend ends.
             if time.monotonic() - self.switched_at >= POLICY_BLEND_S and self.op.idle and self.op.settled:
                 self.switch_to = None
-                if self.cancel_code or self.policy == self.origin:
+                if self.cancel_code:
                     await self._release()
                 elif self.key(name) in self.op.actions():
                     await self._play(name)
@@ -569,10 +568,7 @@ class Body:
                     self.returned_at = time.monotonic()
                     self.op.quiet_since = None
                 if self.op.settled:
-                    if self.policy != self.origin and not self.cancel_code:
-                        await self._switch(self.origin)
-                    else:
-                        await self._release()
+                    await self._release()
                     return
                 if time.monotonic() - self.returned_at >= 1.5:
                     raise Rejected("收到动作结束，但未确认关节和 IMU 收稳")
