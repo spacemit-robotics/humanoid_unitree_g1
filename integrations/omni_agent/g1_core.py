@@ -5,13 +5,16 @@
 import asyncio
 import logging
 from pathlib import Path
+import socket
 import sys
 
 from omni_agent.config import Paths, load, plan
 from robot_brain import core
 from robot_brain.component import serve
-from robot_brain.fast import ACT, SLOW, Decision, FastBrain, bare, numbers
+from robot_brain.fast import ACT, ASK, SLOW, STOP, Decision, FastBrain, bare, numbers
+from robot_brain.senses.voice import VoicePort
 
+from g1_runtime.activity import publish
 from g1_runtime.catalog import ACTIONS
 
 # The stock site table reserves these spellings for generic grammar or dismissal.
@@ -44,13 +47,81 @@ def vocabulary(fast):
     return {**phrases, **fast.phrases}
 
 
+class MonitoredVoice(VoicePort):
+    """Observe the existing controller connection after normal VoiceKit processing."""
+
+    def __init__(self, senses, config, sender, planner):
+        super().__init__(senses, config)
+        self.sender = sender
+        self.planner = planner
+        self.wake_id = None
+        self.reported = None
+
+    def report(self, kind, text):
+        publish(self.sender, kind, text)
+
+    def _reset(self):
+        super()._reset()
+        self._clear_activity()
+
+    def _clear_activity(self):
+        self.wake_id = self.reported = None
+        self.report("clear", "")
+
+    def _handle(self, name, data):
+        super()._handle(name, data)
+        if not isinstance(data, dict):
+            return
+        wake = data.get("wake_id")
+        if name == "wake" and data.get("source") in ("kws", "hid"):
+            self.wake_id = wake
+            self.reported = None
+            self.report("stage", "已唤醒")
+        elif name == "hearing" and type(data.get("ok")) is bool:
+            if not data["ok"]:
+                self._clear_activity()
+            self.report("stage", "收音恢复" if data["ok"] else "收音中断")
+        elif wake and wake == self.wake_id:
+            if name == "listening.start":
+                self.report("stage", "正在听")
+            elif name == "listening.end":
+                self.report("stage", "识别中" if data.get("enqueued") else "识别队列已满")
+            elif name == "asr.final":
+                text, raw = data.get("text"), data.get("raw_text")
+                if raw and (raw != text or data.get("dropped")):
+                    self.report("raw", raw)
+                if data.get("dropped") or not text:
+                    self.report("stage", "识别失败" if data.get("error") else "未提取到口令")
+                else:
+                    self.report("heard", text)
+                    self.reported = text
+
+
 class G1FastBrain(FastBrain):
+    monitor = None
+
     def dismisses(self, text):
+        # Called only after admission. Never mirror unprompted background ASR.
+        if self.monitor:
+            if self.monitor.reported != text:
+                self.monitor.report("heard", text)
+            self.monitor.reported = None
         # G1 has an explicit standby pose. Preserve all other dismissal commands.
         return bare(text) != "待命" and super().dismisses(text)
 
     def decide(self, text):
-        return self._whole_action(super().decide(text))
+        decision = self._whole_action(super().decide(text))
+        if self.monitor:
+            if decision.kind == ACT:
+                intent = "快脑 · " + "、".join(match.cap.title for match in decision.matches)
+            elif decision.kind == ASK:
+                intent = "等待意图判断"
+            elif decision.kind == STOP:
+                intent = "快脑 · 叫停"
+            else:
+                intent = "转交慢脑" if self.monitor.planner.online else "未匹配快脑，慢脑离线"
+            self.monitor.report("intent", intent)
+        return decision
 
     def fallback(self, decision, why=""):
         # A failed or low-confidence judge must not re-enable substring actions.
@@ -62,7 +133,7 @@ class G1FastBrain(FastBrain):
         return decision
 
 
-def build_core(root):
+def build_core(root, sender=None):
     site, _ = load(root / "robot.toml")
     launch = plan(site, Paths(root))
     if launch.problems:
@@ -74,11 +145,16 @@ def build_core(root):
         return G1FastBrain(catalog, judge, labels=fast.judge_labels, phrases=vocabulary(fast),
                            misheard={} if config.text_socket else fast.misheard, beyond=fast.beyond)
 
-    return core.build(config, fast=make_fast)
+    brain = core.build(config, fast=make_fast)
+    if sender is not None and brain.senses.voice:
+        voice = MonitoredVoice(brain.senses, brain.senses.voice.config, sender, brain.planner)
+        brain.senses.voice = brain.fast.monitor = voice
+        brain.senses.mouth.append(lambda text, meta: voice.report("reply", text))
+    return brain
 
 
-async def main(root):
-    brain = build_core(root)
+async def main(root, sender=None):
+    brain = build_core(root, sender)
     problems = brain.ops.preflight()
     if problems:
         raise SystemExit("\n".join(problems))
@@ -87,4 +163,9 @@ async def main(root):
 
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
-    asyncio.run(main(Path(sys.argv[1])))
+    if len(sys.argv) == 3:
+        with socket.socket(fileno=int(sys.argv[2])) as channel:
+            channel.setblocking(False)
+            asyncio.run(main(Path(sys.argv[1]), channel))
+    else:
+        asyncio.run(main(Path(sys.argv[1])))

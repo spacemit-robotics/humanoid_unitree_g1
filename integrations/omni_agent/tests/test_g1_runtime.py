@@ -822,7 +822,7 @@ class Site(unittest.TestCase):
             site = Path(tmp)
             g1_site.init(site)
             voice = json.loads((site / "draft/voicekit.json").read_text())
-            self.assertEqual(voice["audio"]["asr"]["language"], "zh")
+            self.assertEqual(voice["audio"]["asr"], g1_site.QWEN)
             data = site / "draft/body.json"
             data.write_text('{"disabled":{"wave":"test"}}')
             g1_site.init(site)

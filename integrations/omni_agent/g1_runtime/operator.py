@@ -22,6 +22,7 @@ class Operator:
     def __init__(self, ws, environment):
         self.ws = ws
         self.environment = environment
+        self.activity = None
         self.sequence = 0
         self.updated = 0.0
         self.status = {}
@@ -137,7 +138,9 @@ class Operator:
                 return msg["data"]
 
     async def refresh(self):
-        data = await self.request("status")
+        # Same writer, request ID and deadline as the ordinary heartbeat.
+        events = self.activity.take() if self.registered and self.activity else []
+        data = await self.request("status", **({"voice_events": events} if events else {}))
         self.status = data["status"]
         if self.registered and not self.status["automation"]["registered"]:
             raise Rejected("语音会话已失效，须重新连接")

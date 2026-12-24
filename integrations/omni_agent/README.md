@@ -80,7 +80,7 @@ python "$agent" --sim --status
 
 ## 快脑、慢脑和语音
 
-- 新建站点默认使用 SenseVoice 中文识别，适合中文短口令。已有站点需在 `draft/voicekit.json` 里将 `audio.asr.language` 设为 `zh`。如需多语言识别，可改为 `auto`。未匹配快脑且慢脑离线时，通过 `robot.toml` 的 `core.lines.planner_offline` 提示重说。保持误识别文本与实际意图分开，避免把含义不明的片段绑定到动作。
+- 新建站点默认使用导航板本机 Qwen3-ASR 0.6B。唤醒词仍为“小进小进”，识别时另接受“小晋小晋”前缀。未匹配快脑且慢脑离线时，通过 `robot.toml` 的 `core.lines.planner_offline` 提示重说。保持误识别文本与实际意图分开，避免把含义不明的片段绑定到动作。
 - 语音动作已授权时，由 VoiceKit 负责语音应答。配套的 `operator_audio` 不再重复播报临时接管、策略名和动作名。故障、掉电和安全状态提示保留。人工接管时恢复遥控提示。
 
 - [robot.toml](robot.toml) 的 `[core.fast.phrases]` 配置 123 条整句口令（含停止）。另有 27 种说法与通用语法冲突，在 [g1_core.py](g1_core.py) 的 `ALIASES` 中按动作归组。例如“胸前挥手”与“挥手鼓掌飞吻”分别对应独立片段，“待命”点播待命姿势，“退下”退出对话。请使用 G1 启动器加载这些映射。
@@ -118,23 +118,47 @@ cd output/staging/share/humanoid_unitree_g1/omni_agent
 python g1_site.py init
 ```
 
-默认现场目录是 `~/.config/g1-agent`。重复初始化会保留已有的 `draft/`。从旧版本升级时，使用匹配的 common、G1 和上游原版 Omni Agent wheel。用新模板替换现场 `draft/robot.toml` 的 `[core.fast]` 及其子表，更新 `[[planner.skills]]`，同步清理 `draft/body.json` 中已不存在的动作键。保留现场音频设备、唤醒词和连接配置，重新检查后安装。可用 `--site` 指定其他用户私有目录。
+默认现场目录是 `~/.config/g1-agent`。重复初始化会保留已有的 `draft/`。需要迁移旧站点的识别模型时运行 `python g1_site.py init --qwen3`，保留设备、通道和已有动作配置，复查草稿后再安装。从旧版本升级时，使用匹配的 common、G1 和上游原版 Omni Agent wheel。用新模板替换现场 `draft/robot.toml` 的 `[core.fast]` 及其子表，更新 `[[planner.skills]]`，同步清理 `draft/body.json` 中已不存在的动作键。保留现场音频设备、唤醒词和连接配置，重新检查后安装。可用 `--site` 指定其他用户私有目录。
 
 | 文件 | 用途 |
 | --- | --- |
-| `draft/voicekit.json` | 选择输入、输出设备和通道，校准增益。初值为单声道 16 kHz、xiaojin-v1、Silero、SenseVoice、Matcha。唤醒应答音增益 −18 dB。 |
+| `draft/voicekit.json` | 选择输入、输出设备和通道，校准增益。初值为单声道 16 kHz、xiaojin-v1、Silero、Qwen3-ASR、Matcha。唤醒应答音增益 −18 dB。 |
 | `draft/robot.toml` | 现场唤醒词、快脑、慢脑和技能。唤醒词需匹配 VoiceKit 模型。 |
 | `draft/body.json` | 仅能禁用动作，如 `{"disabled":{"rhythm_1":"空间不足"}}`。不能重映射动作或降低确认要求。 |
 | `secrets.env` | 可选的用户服务密钥文件，权限 0600。检查配置的终端也要设置对应环境变量。 |
+
+### 导航板识别和可选慢脑
+
+安装设备版 VoiceKit 和 SDK 的 `spacemit-asr-qwen3`，两个可执行文件放在同一目录。G1 目标通过 VoiceKit 依赖引入 ASR 包。导航板需有支持 GGUF 混合精度的 `llama.cpp-tools-spacemit`（现场验证版本 `0.2.5+20261202`）。预留约 680 MiB 模型空间及下载解包空间。本地服务只监听 `127.0.0.1:8063`，默认使用 A100 逻辑核 4、5（Linux CPU 12、13）。服务不可用时不自动改用其他模型。远端识别端点或旧站点可自行管理服务。
+
+仅需快脑时跳过以下慢脑配置。需要云端对话时，在站点执行 `python g1_site.py init --deepseek`，也可与 `--qwen3` 一起使用。工具将 [DeepSeek 模板](deepseek.toml) 追加到草稿，不覆盖其他慢脑。模型为 `deepseek-flash`，上下文 32768，关闭视觉和思考。语音在导航板转写，送给慢脑的文字、对话历史和工具上下文会发送到 DeepSeek。
+
+在站点目录中单独创建当前用户拥有的 `secrets.env`（普通文件，权限 0600），格式为一行 `LLM_API_KEY=实际密钥`。使用私密配置工具填写，不把密钥写进命令行、模型模板或发布目录。配置检查只确认密钥存在，不调用云端。运行时启动器只向 Planner 子进程传递模型密钥。
 
 ```bash
 python g1_site.py prepare
 python g1_site.py check
 ```
 
-`prepare` 会按需联网准备应答音、判断模型及 VoiceKit 音频模型。已有资源时可直接运行 `check`。两步均可用 `--voicekitd` 指定设备版可执行文件。配置检查不测试麦克风、扬声器或远程推理。
+`prepare` 会按需联网准备应答音、判断模型、VoiceKit 音频模型和本地 Qwen3-ASR 权重。后者由 SDK 启动器校验，`check` 不下载。已有资源时可直接运行 `check`。两步均可用 `--voicekitd` 指定设备版可执行文件。配置检查不测试麦克风、扬声器或远程推理。
 
 实机使用前，须先独立验证现场停止通道。按已验证的类型指定 `--stop-source estop` 或 `--stop-source remote`，该参数只用于声明。`g1_site.py install` 加上此参数会校验并生成 `g1-agent-voice.service` 和 `g1-agent.service`，原子切换 `current` 配置。用 `rollback` 和相同停止通道可切回 `previous`，只回退配置。工具不会启用、停止或重启用户服务。用户服务固定使用 `--real --listen`，需按本机环境管理用户会话和服务，可用管理页面授权。仅在本机具有人工控制凭据时，才可用同账号的 `g1_agent.py --real --unlock` 授权。
+
+首次在默认站点安装本机 Qwen3-ASR 时，安装器也会生成 `g1-agent-asr.service`、`g1-qwen3-asr.conf` 和发布目录内的 `qwen3-asr.json`。先按下节处理可选 USB 保护。下面的链接只需建立一次。已有同名手工服务或 `70-qwen3-asr.conf` 时先核对内容和配置路径，避免同时启两份服务。
+
+```bash
+site="$HOME/.config/g1-agent"
+systemctl --user link "$site/g1-agent.service" "$site/g1-agent-voice.service" "$site/g1-agent-asr.service"
+mkdir -p ~/.config/systemd/user/g1-agent-voice.service.d
+ln -s "$site/g1-qwen3-asr.conf" ~/.config/systemd/user/g1-agent-voice.service.d/70-qwen3-asr.conf
+systemctl --user daemon-reload
+```
+
+确认实机掉电、无人持权且无动作后，运行 `systemctl --user restart g1-agent.service`。启动顺序为本机识别服务就绪、VoiceKit、Agent。检查 `systemctl --user status g1-agent-asr.service g1-agent-voice.service g1-agent.service` 和手机管理界面。回退旧版配置后同样重启整组服务，缺少本机 Qwen 配置的旧版本会跳过 ASR 单元。已在板上手工安装的独立服务需另外核对，安装器不覆盖用户服务目录。
+
+### 在手机查看识别过程
+
+G1 Core 从原语音连接读取唤醒、收音和整句识别事件。只转发当前唤醒的识别结果和进入对话处理的后续口令，避免把待机时识别的周围谈话送上控制端。回复显示待播报的内容，实际动作进度来自本体记录。诊断数据经私有非阻塞套接字附在原有状态心跳中，拥塞时允许丢弃。记录只供查看，不作为判断或授权输入。需要同版 `humanoid_common` 才能在管理端显示。网页刷新后生效，Android 复用同一页面。
 
 网页与 Android 共用[控制权栏](../../docs/phone_teleop.md)。人工选“撤销语音并接管”时，HMI 立即收权，负责取消并等待动作平滑结束。Agent 只等待确认并回到对话，未确认收回时仍报告失败。被接管后，即使人工释放也要再次授权。独立 `--stop` 则会锁存并退出。导航持权时允许问答，拒绝语音动作。要从导航切回语音，先让导航停止并交权，进入支持的策略后再授权。
 
