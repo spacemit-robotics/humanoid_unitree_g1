@@ -108,7 +108,7 @@ SONIC encoder 和 decoder 复用 `g1_cpu_runtime`：CPU 推理、2 线程、关�
 SONIC v1.1 运控使用 SONIC v1.1 的 `model_encoder_int8.onnx` 和
 `model_decoder_int8.onnx`
 （`policy/sonic_v1_1/`），观测、增益、默认姿态和动作尺度与 SONIC 运控相同，隐变量空间为
-`sonic_v1_1`。“移动操作”（`gr00t`，类型 `latent_stream`）待命期间跟踪站立参考，收到动作段后解码器直接
+`sonic_v1_1`。“移动操作”（`gr00t`，类型 `brain`，参考 `latent/v1`）待命期间跟踪站立参考，收到动作段后解码器直接
 使用大脑进程给出的隐变量，不再编码参考动作；同一段数据里的手指目标经
 `robot_base.auxiliary_joints` 下发给 Dex3-1 灵巧手。模型、场景和启动方式见
 [移动操作说明](../../docs/vision_task.md)。

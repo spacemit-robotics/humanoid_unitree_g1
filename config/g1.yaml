@@ -522,7 +522,8 @@ motion_planners:
   gr00t:
     display_name: 移动操作
     requires_auxiliary: true
-    type: latent_stream
+    type: brain
+    reference_type: latent/v1
     category: realtime
     enabled_in: [sim]
     state_endpoint: "tcp://*:5581"            # 机器人状态和任务指令（绑定）
@@ -548,7 +549,11 @@ motion_planners:
 # ============================================================
 # 大脑进程 vla_runtime（GR00T N1.7 + SONIC v1.1 隐变量接口）
 # ============================================================
+brain_runtime:
+  source: vla
+
 vla_runtime:
+  reference_type: latent/v1
   camera:
     endpoint: "tcp://127.0.0.1:5580"       # driver 的 ego_view 相机流；跨机时改成对端 IP
     model_input: ego_view

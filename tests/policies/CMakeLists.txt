@@ -11,6 +11,7 @@ endforeach()
 add_executable(test_policy_catalog test_policy_catalog.cpp)
 target_compile_features(test_policy_catalog PRIVATE cxx_std_17)
 target_include_directories(test_policy_catalog PRIVATE "${STAGING}/include"
+    "${SDK_ROOT}/application/native/humanoid_common/src"
     "${SDK_ROOT}/application/native/humanoid_common/src/behavior_manager")
 target_link_libraries(test_policy_catalog PRIVATE Eigen3::Eigen yaml-cpp
     ${rl_LIBRARY} ${behavior_manager_LIBRARY} ${robot_base_LIBRARY})

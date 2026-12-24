@@ -179,7 +179,10 @@ class GamepadBindingsTest(unittest.TestCase):
             "sonic": ["sonic_planner", "bfm_stick"], "supermimic_mode": ["bfm_stick"],
             "bfm_zero": ["bfm_stick"], "parkour": ["bfm_stick"], "instinct_walk": ["bfm_stick"]})
         # Mobile manipulation is exposed separately from joystick planners.
-        self.assertEqual(planners["gr00t"]["type"], "latent_stream")
+        self.assertEqual(self.config["brain_runtime"]["source"], "vla")
+        self.assertEqual(planners["gr00t"]["type"], "brain")
+        self.assertEqual(planners["gr00t"]["reference_type"], "latent/v1")
+        self.assertEqual(self.config["vla_runtime"]["reference_type"], planners["gr00t"]["reference_type"])
         self.assertEqual(planners["gr00t"]["category"], "realtime")
         self.assertEqual(planners["gr00t"]["enabled_in"], ["sim"])
         self.assertEqual(catalog["policies"]["sonic_v1_1"]["enabled_in"], ["sim"])

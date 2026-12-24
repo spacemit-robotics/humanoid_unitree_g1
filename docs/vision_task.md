@@ -7,6 +7,12 @@
 接收动作段，SONIC v1.1 解码身体动作，Dex3-1 执行手指目标。策略和规划器都仅在仿真下启用。
 进程间的数据流和消息格式见 `humanoid_common` 的 README“大脑进程（vla_runtime）”。
 
+`config/g1.yaml` 中的 `brain_runtime.source: vla` 选择大脑实现。`motion_planners.gr00t`
+使用 `type: brain`，与 `vla_runtime` 都声明 `reference_type: latent/v1`。
+`vla_runtime.action.latent` 将 `motion_token` 映射为 `sonic_v1_1` 空间的参考，
+与 SONIC v1.1 的 `encoder.latent_space` 对应。参考格式和模型的隐变量空间需要分别匹配。
+更换大脑或跟踪器时，先核对双方的参考格式、时钟和目标语义。原有启动脚本和预设键保持不变。
+
 以下命令在 SDK 根目录执行。
 
 ## 资源
@@ -231,7 +237,7 @@ HUMANOID_ASR_TOKEN="$(cat ~/.config/g1/asr.key)" output/staging/bin/run_hmi_g1.s
 | 文件 | 所在进程 | 内容 |
 | --- | --- | --- |
 | `sim_scene_task.csv`、`events.log` 中的 `[scene_task]` | driver | 单任务厨房的冰箱门关节位置、开度、已保持时间和是否完成；完成时记录一行事件 |
-| `control_latent_stream.csv` | control | 每采用一段动作的观测时刻、到达延迟、推理耗时和行数 |
+| `control_brain.csv` | control | 每采用一段动作的观测时刻、到达延迟、推理耗时和行数 |
 | `control_aux_joint.csv` | control | 每个手指关节的位置、速度和目标位置 |
 | `vla_chunks.csv` | vla_runtime | 每发布一段的帧时间、配对的状态时间、推理耗时和步数 |
 

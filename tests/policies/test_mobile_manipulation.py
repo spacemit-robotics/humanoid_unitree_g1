@@ -42,7 +42,7 @@ def check_hands(control):
             raise RuntimeError("Missing Dex3 targets while attached")
     if any(t < times[1] or times[2] < t < times[3] or t > times[4] for t in samples):
         raise RuntimeError("Unexpected Dex3 feedback from the bare model")
-    chunks = rows(control / "control_latent_stream.csv")
+    chunks = rows(control / "control_brain.csv")
     commands = [key for key, _ in groupby(chunks, key=lambda row: row["instruction_sequence"])]
     if len(commands) != 4 or len(set(commands)) != 4:
         raise RuntimeError("Expected four independent commands, without stale chunks or unsolicited actions")
