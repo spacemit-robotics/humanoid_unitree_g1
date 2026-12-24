@@ -78,6 +78,7 @@ whole_body:
 operator_service:
   bind_address: "127.0.0.1"
   port: 8766
+  managed_motion: true  # Dedicated voice and navigation sessions with manual takeover.
   # Phone control configuration: ../docs/phone_teleop.md.
   teleop:
     deadzone: 0.06

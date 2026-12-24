@@ -23,3 +23,14 @@ install(PROGRAMS
 
 install(FILES services/g1.service.in DESTINATION share/humanoid_unitree_g1)
 install(FILES services/70-g1-gamepad-rumble.rules DESTINATION share/humanoid_unitree_g1)
+
+# Optional voice client and local service. Building the controller does not require Python packages.
+install(FILES
+    integrations/omni_agent/g1_agent.py
+    integrations/omni_agent/g1_core.py
+    integrations/omni_agent/g1_site.py
+    integrations/omni_agent/robot.toml
+    integrations/omni_agent/body.json
+    DESTINATION share/humanoid_unitree_g1/omni_agent)
+install(DIRECTORY integrations/omni_agent/g1_runtime DESTINATION share/humanoid_unitree_g1/omni_agent
+    FILES_MATCHING PATTERN "*.py" PATTERN "__pycache__" EXCLUDE)

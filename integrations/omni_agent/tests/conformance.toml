@@ -1,0 +1,24 @@
+# Simulated operator only. This file and the test socket are never installed.
+socket = "body.sock"
+test_socket = "test.sock"
+
+[process]
+start = ["python3", "-m", "contract_driver"]
+reset = ["python3", "-m", "contract_driver", "reset"]
+ready_timeout_s = 10
+
+[limits]
+stop_receipt_s = 3
+settle_s = 0.3
+lease_margin_s = 1
+backlog_mb = 1
+
+[actions]
+short = { capability_id = "wave" }
+long = { capability_id = "clap" }
+
+[expect]
+total = 33
+# No numeric/required args, relative movement or localization.
+skip = ["BC-6", "BC-14", "BC-15"]
+na = ["SC-11"]  # No continuous node output.
