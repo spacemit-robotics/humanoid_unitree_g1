@@ -551,6 +551,7 @@ motion_planners:
 # ============================================================
 brain_runtime:
   source: vla
+  planner: gr00t
 
 vla_runtime:
   reference_type: latent/v1
@@ -580,7 +581,7 @@ vla_runtime:
     - {name: projected_gravity, source: projected_gravity}
   action:
     fps: 50
-    latent: {field: motion_token, space: sonic_v1_1}
+    latent: {field: motion_token, space: sonic_v1_1, dim: 64}
     auxiliary:
       - {field: left_hand_joints, joints: [0, 1, 2, 3, 4, 5, 6]}
       - {field: right_hand_joints, joints: [7, 8, 9, 10, 11, 12, 13]}
