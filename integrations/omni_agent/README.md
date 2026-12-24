@@ -91,7 +91,15 @@ python "$agent" --sim --status
 
 ## 动作交接
 
-启动器从 `${XDG_STATE_HOME:-$HOME/.local/state}/humanoid-operator/g1/connection.json` 读取本机 HMI 凭据，可用 `--connection` 指定文件。仿真和实机的会话目录分开。需要配套的 `humanoid_common` 和启用 `operator_service.managed_motion` 的 G1 配置。常驻连接仅用 `voice_token`。双板部署时只向导航板的私有连接文件分发端点和语音凭据。首次升级持久凭据或手动轮换时需更新一次，普通重启可复用。重连后仅能对话。本机命令经私有的 `operator.sock` 请求授权，启动器用单独的人工连接执行与网页相同的 `voice_grant`。大脑使用的 `body/1` 没有授权指令。人工持权、本次语音请求以外的策略改变、故障或反馈过期都会撤权，遥控释放后需重新授权。
+在 G1 配置中启用 `operator_service.managed_motion`。启动器从 `${XDG_STATE_HOME:-$HOME/.local/state}/humanoid-operator/g1/connection.json` 读取 HMI 连接信息，可用 `--connection` 指定文件。仿真和实机的会话目录分开。
+
+双板部署时，只向导航板的私有连接文件写入导航板可达的 `endpoint` 和运控板 HMI 的 `voice_token`。不要复制整份连接文件。凭据能否跨重启复用取决于运控板实际运行的 HMI 版本和模式。
+
+- **配对模式**下，运控板 HMI 包含 [humanoid_common#67](https://github.com/spacemit-robotics/humanoid_common/pull/67)（主线提交 `300b46e`）后，首次升级需同步一次新的 `voice_token`。只要运控板保留同一份 `.voice` 文件，普通重启就能复用凭据。手动轮换或重新生成后需再次同步。
+- **未包含该改动的旧版 HMI** 每次启动都会生成新的语音凭据。每次重启 HMI 后，先更新导航板的 `voice_token`，再让语音客户端重连。
+- **纯终端模式**仍使用临时凭据，HMI 只监听本机回环地址，不能用于双板直连。
+
+重连后仅能对话，执行动作需要重新授权。双板部署时请在管理页面授权。单机部署时，本机命令经私有的 `operator.sock` 请求授权，启动器用单独的人工连接执行与网页相同的 `voice_grant`。大脑使用的 `body/1` 没有授权指令。人工持权、本次语音请求以外的策略改变、故障或反馈过期都会撤权，遥控释放后需重新授权。
 
 - 大脑租约 2 秒。仅派发时申请 HMI 独占控制权，重新读取状态，确认仍持权且授权编号与本次请求一致，再复核当前策略、RL 状态、步态规划器、速度和反馈。每约 200 ms 续租，状态约每 50 ms 更新，单次请求限时 400 ms。
 - `actions.list` 和 `action.get` 保留最近 32 条详情，包含正在执行的动作。更早的动作只在本次进程的 SQLite 临时索引中保留动作键、租约代次、能力名和终态。相同请求返回原终态，换参数或租约复用旧键会被拒绝。索引不可用时拒绝新动作。
@@ -126,13 +134,15 @@ python g1_site.py check
 
 `prepare` 会按需联网准备应答音、判断模型及 VoiceKit 音频模型。已有资源时可直接运行 `check`。两步均可用 `--voicekitd` 指定设备版可执行文件。配置检查不测试麦克风、扬声器或远程推理。
 
-实机使用前，须先独立验证现场停止通道。按已验证的类型指定 `--stop-source estop` 或 `--stop-source remote`，该参数只用于声明。`g1_site.py install` 加上此参数会校验并生成 `g1-agent-voice.service` 和 `g1-agent.service`，原子切换 `current` 配置。用 `rollback` 和相同停止通道可切回 `previous`，只回退配置。工具不会启用、停止或重启用户服务。用户服务固定使用 `--real --listen`，需按本机环境管理用户会话和服务，可用管理页面或同账号的 `g1_agent.py --real --unlock` 授权。
+实机使用前，须先独立验证现场停止通道。按已验证的类型指定 `--stop-source estop` 或 `--stop-source remote`，该参数只用于声明。`g1_site.py install` 加上此参数会校验并生成 `g1-agent-voice.service` 和 `g1-agent.service`，原子切换 `current` 配置。用 `rollback` 和相同停止通道可切回 `previous`，只回退配置。工具不会启用、停止或重启用户服务。用户服务固定使用 `--real --listen`，需按本机环境管理用户会话和服务，可用管理页面授权。仅在本机具有人工控制凭据时，才可用同账号的 `g1_agent.py --real --unlock` 授权。
 
 网页与 Android 共用[控制权栏](../../docs/phone_teleop.md)。人工选“撤销语音并接管”时，HMI 立即收权，负责取消并等待动作平滑结束。Agent 只等待确认并回到对话，未确认收回时仍报告失败。被接管后，即使人工释放也要再次授权。独立 `--stop` 则会锁存并退出。导航持权时允许问答，拒绝语音动作。要从导航切回语音，先让导航停止并交权，进入支持的策略后再授权。
 
 **实机尚待验收。**上板还需验证独立停止、断连、实际音频、误唤醒、实机语音确认和取消、负载下的时延、收稳阈值及受保护的动作回归。语音发起导航和移动操作尚未接入。
 
 ### 导航板 USB 音频重连
+
+USB 音频保护只负责在声卡重连后重新打开 VoiceKit 的录放音设备，不依赖运控板升级 `humanoid_common`，也不会同步语音凭据。
 
 固定使用 SPV 时，先核对 `/dev/snd/by-id/` 的设备名和它指向的 ALSA 控制节点，并在 `voicekit.json` 中选好输入输出设备和通道。以下示例对应 SPV 指向 `controlC0`、已验证遥控停止的现场。ALSA 卡号只用于核对设备身份，不会改写 VoiceKit 的设备索引。
 
