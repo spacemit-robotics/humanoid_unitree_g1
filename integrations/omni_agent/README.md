@@ -91,7 +91,7 @@ python "$agent" --sim --status
 
 ## 动作交接
 
-启动器从 `${XDG_STATE_HOME:-$HOME/.local/state}/humanoid-operator/g1/connection.json` 读取本机 HMI 凭据，可用 `--connection` 指定文件。仿真和实机的会话目录分开。需要配套的 `humanoid_common` 和启用 `operator_service.managed_motion` 的 G1 配置。常驻连接仅用 `voice_token`。本机命令经私有的 `operator.sock` 请求授权，启动器用单独的人工连接执行与网页相同的 `voice_grant`。大脑使用的 `body/1` 没有授权指令。人工持权、本次语音请求以外的策略改变、故障或反馈过期都会撤权，遥控释放后需重新授权。
+启动器从 `${XDG_STATE_HOME:-$HOME/.local/state}/humanoid-operator/g1/connection.json` 读取本机 HMI 凭据，可用 `--connection` 指定文件。仿真和实机的会话目录分开。需要配套的 `humanoid_common` 和启用 `operator_service.managed_motion` 的 G1 配置。常驻连接仅用 `voice_token`。双板部署时只向导航板的私有连接文件分发端点和语音凭据。首次升级持久凭据或手动轮换时需更新一次，普通重启可复用。重连后仅能对话。本机命令经私有的 `operator.sock` 请求授权，启动器用单独的人工连接执行与网页相同的 `voice_grant`。大脑使用的 `body/1` 没有授权指令。人工持权、本次语音请求以外的策略改变、故障或反馈过期都会撤权，遥控释放后需重新授权。
 
 - 大脑租约 2 秒。仅派发时申请 HMI 独占控制权，重新读取状态，确认仍持权且授权编号与本次请求一致，再复核当前策略、RL 状态、步态规划器、速度和反馈。每约 200 ms 续租，状态约每 50 ms 更新，单次请求限时 400 ms。
 - `actions.list` 和 `action.get` 保留最近 32 条详情，包含正在执行的动作。更早的动作只在本次进程的 SQLite 临时索引中保留动作键、租约代次、能力名和终态。相同请求返回原终态，换参数或租约复用旧键会被拒绝。索引不可用时拒绝新动作。
@@ -131,6 +131,20 @@ python g1_site.py check
 网页与 Android 共用[控制权栏](../../docs/phone_teleop.md)。人工选“撤销语音并接管”时，HMI 立即收权，负责取消并等待动作平滑结束。Agent 只等待确认并回到对话，未确认收回时仍报告失败。被接管后，即使人工释放也要再次授权。独立 `--stop` 则会锁存并退出。导航持权时允许问答，拒绝语音动作。要从导航切回语音，先让导航停止并交权，进入支持的策略后再授权。
 
 **实机尚待验收。**上板还需验证独立停止、断连、实际音频、误唤醒、实机语音确认和取消、负载下的时延、收稳阈值及受保护的动作回归。语音发起导航和移动操作尚未接入。
+
+### 导航板 USB 音频重连
+
+固定使用 SPV 时，先核对 `/dev/snd/by-id/` 的设备名和它指向的 ALSA 控制节点，并在 `voicekit.json` 中选好输入输出设备和通道。以下示例对应 SPV 指向 `controlC0`、已验证遥控停止的现场。ALSA 卡号只用于核对设备身份，不会改写 VoiceKit 的设备索引。
+
+```bash
+python g1_site.py install --stop-source remote --usb-audio usb-Space_touch_Team._SPV_Composite_Device_00000000000000-03 0
+mkdir -p ~/.config/systemd/user/g1-agent-voice.service.d
+ln -s ~/.config/g1-agent/g1-usb-audio.conf ~/.config/systemd/user/g1-agent-voice.service.d/60-usb-audio.conf
+systemctl --user daemon-reload
+systemctl --user restart g1-agent-voice.service
+```
+
+只需首次链接一次。未链接的现场继续按原服务启动。保护进程保留原声卡节点的引用，每 0.5 秒核对一次。节点消失或被替换时退出旧 VoiceKit，由用户服务每 5 秒重试。设备缺失或卡号不符时不启动 VoiceKit，避免切到其他声卡。检查 `journalctl --user -u g1-agent-voice.service`、录放音 PCM 状态和唤醒应答。撤销保护时移除上述链接，再重新加载并重启语音服务。
 
 ## 离线测试
 

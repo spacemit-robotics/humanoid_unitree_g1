@@ -104,7 +104,7 @@ def validate(folder, daemon, source, prepare=False):
         subprocess.run([daemon, "--config", folder / "voicekit.json", "--prepare-audio"], check=True)
 
 
-def units(site, daemon, source):
+def units(site, daemon, source, usb_audio=None):
     current = site / "current"
     python = sys.executable
     for path in (site, daemon, HERE, python):
@@ -135,7 +135,19 @@ ExecStart={python} {HERE}/g1_agent.py --real --listen --stop-source {source} \\
 [Install]
 WantedBy=default.target
 """
-    return {"g1-agent-voice.service": voice, "g1-agent.service": agent}
+    rendered = {"g1-agent-voice.service": voice, "g1-agent.service": agent}
+    if usb_audio:
+        device, index = usb_audio
+        if not re.fullmatch(r"usb-[a-zA-Z0-9._+-]+", device) or not re.fullmatch(r"0|[1-9][0-9]*", index):
+            raise ValueError("请提供 /dev/snd/by-id 下的 USB 设备文件名和 ALSA 卡号")
+        guard = f"{python} -I {HERE}/g1_runtime/audio_guard.py /dev/snd/by-id/{device} /dev/snd/controlC{index}"
+        rendered["g1-usb-audio.conf"] = f"""[Unit]
+StartLimitIntervalSec=0
+[Service]
+ExecStart=
+ExecStart={guard} {daemon} --config {current}/voicekit.json
+"""
+    return rendered
 
 
 def activate(site, release):
@@ -150,9 +162,9 @@ def activate(site, release):
     link("current", release)
 
 
-def install(site, daemon, source):
+def install(site, daemon, source, usb_audio=None):
     # Unit paths are stable. Only the versioned config directory changes on rollback.
-    rendered = units(site, daemon, source)
+    rendered = units(site, daemon, source, usb_audio)
     for name, text in rendered.items():
         if (site / name).exists() and (site / name).read_text() != text:
             raise ValueError(f"已有不同服务定义，请先核对 {name}")
@@ -167,6 +179,8 @@ def install(site, daemon, source):
             with (site / name).open("x") as unit:
                 unit.write(text)
     activate(site, release)
+    if usb_audio:
+        print(f"已生成 {site}/g1-usb-audio.conf，请按说明链接到 g1-agent-voice.service.d/")
     print(f"已生成 {site}/g1-agent.service 和 g1-agent-voice.service，未启用或重启服务")
 
 
@@ -176,7 +190,11 @@ def main():
     parser.add_argument("--site", type=Path, default=Path.home() / ".config/g1-agent")
     parser.add_argument("--voicekitd", type=Path)
     parser.add_argument("--stop-source", choices=("estop", "remote"))
+    parser.add_argument("--usb-audio", nargs=2, metavar=("BY_ID", "CARD"),
+                        help="install 时另生成用于 USB 声卡热插拔的用户服务配置")
     args = parser.parse_args()
+    if args.usb_audio and args.action != "install":
+        parser.error("--usb-audio 仅用于 install")
     site = args.site.absolute()
     site.mkdir(parents=True, exist_ok=True)
     if site.is_symlink() or site.stat().st_uid != os.getuid() or site.stat().st_mode & 0o077:
@@ -191,7 +209,7 @@ def main():
     if not args.stop_source:
         parser.error("请先验证独立停止通道，再指定 --stop-source")
     if args.action == "install":
-        return install(site, daemon, args.stop_source)
+        return install(site, daemon, args.stop_source, args.usb_audio)
     previous = (site / "previous").resolve(strict=True)
     if previous.parent != site or not previous.name.startswith("release-"):
         raise ValueError("回退目标不在本机发布目录中")
