@@ -11,6 +11,7 @@ from pathlib import Path
 import pwd
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -27,7 +28,25 @@ ACK_HASH = "87e4af61d6277fd9d5dd9301c3f189e57573072aae72ab8681d2f0010a9411ab"
 FILES = ("robot.toml", "body.json", "voicekit.json")
 
 
-def init(site):
+QWEN = {
+    "model": "qwen3-asr", "endpoint": "http://127.0.0.1:8063/v1/chat/completions",
+    "server_model": "qwen3-asr", "timeout": 12,
+}
+ASR_DROP_IN = "g1-qwen3-asr.conf"
+LOCAL_ASR = """[Unit]
+Wants=g1-agent-asr.service
+After=g1-agent-asr.service
+
+[Service]
+Environment=NO_PROXY=127.0.0.1,localhost no_proxy=127.0.0.1,localhost
+UnsetEnvironment=LLM_API_KEY
+"""
+# VoiceKit replaces (rather than extends) built-in aliases when this field is present.
+ALIASES = ("小金小金 小建小建 小静小建 小静小静 小晶小晶 小鲸小鲸 小井小井 小新小新 小鑫小鑫 小近小近 "
+           "小劲小劲 小丁小丁 小姐小姐 想金小金 响金响金 向金向金 小心小心 嗯 Tentu Bien 小晋小晋").split()
+
+
+def init(site, *, deepseek=False, qwen3=False):
     draft = site / "draft"
     draft.mkdir(exist_ok=True)
     voice = {
@@ -39,18 +58,40 @@ def init(site):
             "kws": {"model_dir": str(Path.home() / ".cache/models/kws/xiaojin-v1")},
             "wake_ack": {"file": str(site / "im_here.wav"), "gain_db": -18},
             "vad": {"model": "silero"},
-            "asr": {"model": "sensevoice", "language": "zh", "threads": 2},
+            "asr": QWEN, "wake_aliases": ALIASES,
             "tts": {"model": "matcha_zh_en", "threads": 2},
         },
     }
-    for name, content in {
-        "robot.toml": (HERE / "robot.toml").read_text(),
-        "body.json": '{"disabled": {}}\n',
-        "voicekit.json": json.dumps(voice, ensure_ascii=False, indent=2) + "\n",
-    }.items():
-        if not (draft / name).exists():
-            with (draft / name).open("x") as output:
-                output.write(content)
+    robot = draft / "robot.toml"
+    content = (robot if robot.exists() else HERE / "robot.toml").read_text()
+    if deepseek:
+        profile = (HERE / "deepseek.toml").read_text()
+        model = tomllib.loads(content).get("planner", {}).get("model")
+        if model is None:
+            content += "\n" + profile
+            tomllib.loads(content)
+        elif model != tomllib.loads(profile)["planner"]["model"]:
+            raise ValueError("已有其他慢脑配置，请先核对 draft/robot.toml")
+    audio = draft / "voicekit.json"
+    if audio.exists() and qwen3:
+        voice = json.loads(audio.read_text())
+        settings = voice["audio"]
+        settings["asr"] = QWEN
+        if settings.get("kws", {}).get("keyword", "小进小进") == "小进小进":
+            aliases = settings.setdefault("wake_aliases", ALIASES.copy())
+            if "小晋小晋" not in aliases:
+                aliases.append("小晋小晋")
+    # Explicit upgrades change only the requested parts of the draft, never current.
+    for path, data, update in (
+        (robot, content, deepseek),
+        (draft / "body.json", '{"disabled": {}}\n', False),
+        (audio, json.dumps(voice, ensure_ascii=False, indent=2) + "\n", qwen3),
+    ):
+        if not path.exists() or (update and path.read_text() != data):
+            with tempfile.TemporaryDirectory(dir=draft) as tmp:
+                candidate = Path(tmp) / path.name
+                candidate.write_text(data)
+                candidate.replace(path)
     print(draft)
 
 
@@ -66,6 +107,29 @@ def wake_ack(path, prepare):
         raise ValueError("唤醒应答音校验失败")
 
 
+def local_qwen(folder):
+    asr = json.loads((folder / "voicekit.json").read_text())["audio"]["asr"]
+    # VoiceKit resolves an omitted endpoint from the native Qwen3-ASR preset.
+    return asr.get("model") == QWEN["model"] and asr.get("endpoint", QWEN["endpoint"]) == QWEN["endpoint"]
+
+
+def check_planner(folder, site):
+    """Check local service credentials without passing the real key to the config checker."""
+    from omni_agent.config import read_env
+
+    model = site.get("planner", {}).get("model")
+    if not model or model.get("base_url") != "https://api.deepseek.com":
+        return os.environ.copy()
+    path = folder.parent / "secrets.env"
+    info = path.lstat()
+    if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+        raise ValueError("secrets.env 必须是当前用户的私有普通文件（0600）")
+    key = model.get("api_key_env", "LLM_API_KEY")
+    if not read_env(path).get(key):
+        raise ValueError(f"请在 secrets.env 设置 {key}")
+    return {**os.environ, key: "checked-locally"}
+
+
 def validate(folder, daemon, source, prepare=False):
     from g1_core import build_core
 
@@ -79,6 +143,7 @@ def validate(folder, daemon, source, prepare=False):
                               voice_socket=Path(voice["runtime"]) / "voice.sock")
     content = configuration(args)
     site = tomllib.loads(content)
+    env = check_planner(folder, site)
     judge = site.get("plugins", {}).get("judge")
     if judge:
         from spacemit_intent.models import ensure_model, verify_model
@@ -93,18 +158,23 @@ def validate(folder, daemon, source, prepare=False):
         cfg = Path(temporary) / "robot.toml"
         cfg.write_text(content)
         build_core(Path(temporary))
-        subprocess.run([sys.executable, "-m", "omni_agent", "--root", temporary, "check", "--config", cfg], check=True)
+        subprocess.run([sys.executable, "-m", "omni_agent", "--root", temporary, "check", "--config", cfg],
+                       check=True, env=env)
     ack = voice["audio"].get("wake_ack")
     if ack:
         if Path(ack["file"]) != folder.parent / "im_here.wav":
             raise ValueError("唤醒应答音必须来自当前配置目录")
         wake_ack(Path(ack["file"]), prepare)
     subprocess.run([daemon, "--config", folder / "voicekit.json", "--check"], check=True)
+    if local_qwen(folder):
+        launcher = Path(daemon).with_name("spacemit-asr-qwen3")
+        subprocess.run([launcher, "--backend", "gguf", "--a100-cores", "4,5",
+                        "--prepare" if prepare else "--check"], check=True)
     if prepare:
         subprocess.run([daemon, "--config", folder / "voicekit.json", "--prepare-audio"], check=True)
 
 
-def units(site, daemon, source, usb_audio=None):
+def units(site, daemon, source, usb_audio=None, *, qwen3=False):
     current = site / "current"
     python = sys.executable
     for path in (site, daemon, HERE, python):
@@ -136,6 +206,28 @@ ExecStart={python} {HERE}/g1_agent.py --real --listen --stop-source {source} \\
 WantedBy=default.target
 """
     rendered = {"g1-agent-voice.service": voice, "g1-agent.service": agent}
+    if qwen3:
+        launcher = Path(daemon).with_name("spacemit-asr-qwen3")
+        rendered["g1-agent-asr.service"] = f"""[Unit]
+Description=G1 local Qwen3-ASR 0.6B
+PartOf=g1-agent.service
+ConditionPathExists={current}/qwen3-asr.json
+StartLimitIntervalSec=90
+StartLimitBurst=4
+
+[Service]
+Type=notify
+ExecStart={launcher} --config {current}/qwen3-asr.json
+Environment=NO_PROXY=127.0.0.1,localhost no_proxy=127.0.0.1,localhost
+UnsetEnvironment=LLM_API_KEY
+NoNewPrivileges=true
+UMask=0077
+KillMode=mixed
+Restart=on-failure
+RestartSec=4
+TimeoutStartSec=100
+TimeoutStopSec=15
+"""
     if usb_audio:
         device, index = usb_audio
         if not re.fullmatch(r"usb-[a-zA-Z0-9._+-]+", device) or not re.fullmatch(r"0|[1-9][0-9]*", index):
@@ -150,38 +242,64 @@ ExecStart={guard} {daemon} --config {current}/voicekit.json
     return rendered
 
 
-def activate(site, release):
-    def link(name, target):
-        with tempfile.TemporaryDirectory(dir=site) as tmp:
-            new = Path(tmp) / name
-            new.symlink_to(target)
-            new.replace(site / name)
-
-    if (site / "current").is_symlink():
-        link("previous", (site / "current").resolve(strict=True))
-    link("current", release)
-
-
-def install(site, daemon, source, usb_audio=None):
-    # Unit paths are stable. Only the versioned config directory changes on rollback.
-    rendered = units(site, daemon, source, usb_audio)
-    for name, text in rendered.items():
-        if (site / name).exists() and (site / name).read_text() != text:
-            raise ValueError(f"已有不同服务定义，请先核对 {name}")
+def link(site, name, target):
     with tempfile.TemporaryDirectory(dir=site) as tmp:
+        new = Path(tmp) / name
+        new.symlink_to(target)
+        new.replace(site / name)
+
+
+def activate(site, release):
+    if (site / "current").is_symlink():
+        link(site, "previous", (site / "current").resolve(strict=True))
+    link(site, "current", release)
+
+
+def install(site, daemon, source, usb_audio=None, *, previous=None):
+    # Keep the systemd link stable. Its dependencies and environment follow current.
+    drop_in = site / ASR_DROP_IN
+    target = Path("current") / ASR_DROP_IN
+    if drop_in.is_symlink():
+        if drop_in.readlink() != target:
+            raise ValueError(f"已有不同服务链接，请先核对 {drop_in}")
+    elif drop_in.exists() and (not drop_in.is_file() or drop_in.read_text() != LOCAL_ASR):
+        raise ValueError(f"已有不同服务定义，请先核对 {drop_in}")
+
+    with tempfile.TemporaryDirectory(dir=site) as tmp:
+        stage = Path(tmp)
         for name in FILES:
-            shutil.copyfile(site / "draft" / name, Path(tmp) / name)
-        validate(Path(tmp), daemon, source)
-        release = site / ("release-" + Path(tmp).name)
-        Path(tmp).rename(release)
+            shutil.copyfile((previous or site / "draft") / name, stage / name)
+        qwen3 = local_qwen(stage)
+        rendered = units(site, daemon, source, usb_audio, qwen3=qwen3)
+        for name, text in rendered.items():
+            if (site / name).exists() and (site / name).read_text() != text:
+                raise ValueError(f"已有不同服务定义，请先核对 {name}")
+        (stage / ASR_DROP_IN).write_text(LOCAL_ASR if qwen3 else "[Service]\nUnsetEnvironment=LLM_API_KEY\n")
+        if qwen3:
+            profile = dict(model="qwen3-asr", backend="gguf", a100_cores=[4, 5], threads=2)
+            (stage / "qwen3-asr.json").write_text(json.dumps(profile) + "\n")
+        validate(stage, daemon, source)
+        # Reuse a matching release. Upgrade legacy snapshots in a copy, never in place.
+        if previous and (previous / "qwen3-asr.json").exists() == qwen3 and all(
+            (previous / f.name).is_file() and (previous / f.name).read_bytes() == f.read_bytes()
+            for f in stage.iterdir()
+        ):
+            release = previous
+        else:
+            release = site / ("release-" + stage.name)
+            stage.rename(release)
     for name, text in rendered.items():
         if not (site / name).exists():
             with (site / name).open("x") as unit:
                 unit.write(text)
+    if not drop_in.is_symlink():
+        link(site, ASR_DROP_IN, target)
     activate(site, release)
+    if qwen3:
+        print(f"已生成 {site}/g1-agent-asr.service 和 g1-qwen3-asr.conf，请按说明链接并加载")
     if usb_audio:
         print(f"已生成 {site}/g1-usb-audio.conf，请按说明链接到 g1-agent-voice.service.d/")
-    print(f"已生成 {site}/g1-agent.service 和 g1-agent-voice.service，未启用或重启服务")
+    print(f"已切换配置至 {release}，请重新加载用户服务定义（systemctl --user daemon-reload），未启用或重启服务")
 
 
 def main():
@@ -189,10 +307,14 @@ def main():
     parser.add_argument("action", choices=("init", "prepare", "check", "install", "rollback"))
     parser.add_argument("--site", type=Path, default=Path.home() / ".config/g1-agent")
     parser.add_argument("--voicekitd", type=Path)
+    parser.add_argument("--deepseek", action="store_true", help="init 时为草稿启用 DeepSeek 慢脑")
+    parser.add_argument("--qwen3", action="store_true", help="init 时将已有草稿迁移至本机 Qwen3-ASR")
     parser.add_argument("--stop-source", choices=("estop", "remote"))
     parser.add_argument("--usb-audio", nargs=2, metavar=("BY_ID", "CARD"),
                         help="install 时另生成用于 USB 声卡热插拔的用户服务配置")
     args = parser.parse_args()
+    if (args.deepseek or args.qwen3) and args.action != "init":
+        parser.error("--deepseek 和 --qwen3 仅用于 init")
     if args.usb_audio and args.action != "install":
         parser.error("--usb-audio 仅用于 install")
     site = args.site.absolute()
@@ -200,7 +322,7 @@ def main():
     if site.is_symlink() or site.stat().st_uid != os.getuid() or site.stat().st_mode & 0o077:
         raise ValueError("请使用当前用户的私有配置目录")
     if args.action == "init":
-        return init(site)
+        return init(site, deepseek=args.deepseek, qwen3=args.qwen3)
     daemon = args.voicekitd or shutil.which("voicekitd")
     if not daemon:
         parser.error("请指定已构建的设备版 --voicekitd")
@@ -213,9 +335,7 @@ def main():
     previous = (site / "previous").resolve(strict=True)
     if previous.parent != site or not previous.name.startswith("release-"):
         raise ValueError("回退目标不在本机发布目录中")
-    validate(previous, daemon, args.stop_source)
-    activate(site, previous)
-    print(f"已切换配置至 {previous}，未重启服务")
+    install(site, daemon, args.stop_source, previous=previous)
 
 
 if __name__ == "__main__":

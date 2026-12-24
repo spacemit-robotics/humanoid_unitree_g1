@@ -1,0 +1,17 @@
+# Opt in with g1_site.py init --deepseek. The key belongs in the site's private secrets.env.
+[planner.model]
+base_url = "https://api.deepseek.com"
+model = "deepseek-flash"
+context_window = 32768
+vision = false
+api_key_env = "LLM_API_KEY"
+keep_warm_s = 15
+
+[planner.model.extra.planning]
+thinking = {type = "disabled"}
+
+[planner.model.extra.summary]
+thinking = {type = "disabled"}
+
+[planner.model.extra.prewarm]
+thinking = {type = "disabled"}

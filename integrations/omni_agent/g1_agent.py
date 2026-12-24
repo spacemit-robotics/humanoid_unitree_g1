@@ -16,6 +16,7 @@ from pathlib import Path
 
 import aiohttp
 
+from g1_runtime.activity import Activity
 from g1_runtime.body import Body
 from g1_runtime.catalog import PROFILE, exclusions
 from g1_runtime.interlock import StopRecord, take_permit
@@ -88,6 +89,8 @@ async def run_agent(root, args, operator):
         loop.add_signal_handler(sig, withdraw)
     try:
         admin = await local_control(run / "operator.sock", body, args.environment)
+        if not args.text:
+            operator.activity = Activity(body)
         roles = ["core"]
         if judge:
             roles.insert(0, "judge")
@@ -98,11 +101,17 @@ async def run_agent(root, args, operator):
             if role != "planner":
                 for key in ("LLM_API_KEY", (planner or {}).get("api_key_env", "LLM_API_KEY")):
                     env.pop(key, None)
+            descriptors = ()
             if role == "core":
                 command = [sys.executable, str(PROFILE.with_name("g1_core.py")), str(root)]
+                if not args.text:
+                    descriptors = (operator.activity.writer.fileno(),)
+                    command.append(str(descriptors[0]))
             else:
                 command = [sys.executable, "-m", "omni_agent", "--root", str(root), "run", role, "--config", str(cfg)]
-            process = await asyncio.create_subprocess_exec(*command, env=env, start_new_session=True)
+            process = await asyncio.create_subprocess_exec(
+                *command, env=env, start_new_session=True, pass_fds=descriptors
+            )
             children.append(process)
         print(f"G1 {args.environment} / {body.policy} · Ctrl+C 退出语音并交还控制权", flush=True)
         if args.text:
@@ -128,6 +137,9 @@ async def run_agent(root, args, operator):
         if admin:
             admin.close()
         transport.close()
+        if operator.activity:
+            operator.activity.close()
+            operator.activity = None
         # Drop the operator lease before waiting for any model process to exit.
         await operator.ws.close()
         body.close()
