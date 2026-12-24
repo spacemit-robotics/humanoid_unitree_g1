@@ -156,6 +156,42 @@ SONIC v1.1 待命时每步运行编码器和解码器，GR00T 接管后只运行
 后报 `policy/command_timeout`，进入 SAFETY。K3 上 GR00T 与 SONIC 共用内存带宽，模型用 INT8 版本，
 推理使用 CPU 4–7；其他进程不要占用这四个核。
 
+## 按住说话
+
+跨机仿真可使用 K3 的 USB 麦克风。PC 跑 driver 和 HMI，K3 跑 control、GR00T 和独立的
+`g1_instruction_asr`。VoiceKit 在 K3 常驻 SenseVoice，使用 CPU provider 和两个推理线程，
+进程限制在 CPU 1、3。只在按键期间打开麦克风，录音留在内存里，板端只返回转写文本。
+该入口不使用浏览器麦克风，也不启动 Robot Agent。
+
+1. 在 K3 上准备带本地推理支持的 VoiceKit、ALSA 和 yaml-cpp 开发包。编译 G1 时若能找到
+   原生 `VoiceKit::core`，则同时生成 `g1_instruction_asr`。在 SDK 中先构建语音依赖及
+   `components/voice_kit`，再在机型目录执行 `mm`。PC 无需安装语音包。
+2. 用 `arecord -l` 检查当前用户能访问录音设备。将[SenseVoice 模型包](https://archive.spacemit.com/spacemit-ai/model_zoo/asr/sensevoice.tar.gz)
+   解压到 `~/.cache/models/asr/`，确认 `sensevoice/` 内有 `model_quant_optimized.onnx`、`tokens.txt` 和 `am.mvn`。
+3. 使用可信专网或 WireGuard。两端 `transport.type` 设为 `udp`，`transport.udp.control_ip` 填 K3 地址，
+   `hmi_ip` 和 `driver_ip` 填 PC 地址。语音只在控制机 IP 的 TCP 5583 端口监听，限定 HMI 源地址。
+   两端的 `operator_service.instruction_asr_port` 保持一致。该端口没有 TLS，不要暴露到公网。
+4. 生成一次独立随机令牌（例如 `openssl rand -hex 32`），通过安全通道在两端各保存一份权限为 600 的
+   `~/.config/g1/asr.key`。下面两条命令分别在 K3 和 PC 的 SDK 根目录执行，使用各自的跨机配置文件。
+   语音服务与 control、GR00T 分开启动。未给 HMI 设置令牌时，网页保留原来的按钮操作。
+
+```bash
+# K3，末尾两个参数可省略，示例为 USB PnP Sound Device 和默认模型目录
+HUMANOID_ASR_TOKEN="$(cat ~/.config/g1/asr.key)" output/staging/bin/g1_instruction_asr --sim \
+  "${G1_CONFIG:-application/native/humanoid_unitree_g1/config/g1.yaml}" plughw:CARD=Device,DEV=0 ~/.cache/models/asr/sensevoice
+
+# PC
+HUMANOID_ASR_TOKEN="$(cat ~/.config/g1/asr.key)" output/staging/bin/run_hmi_g1.sh --sim
+```
+
+进入移动操作，按住“按住说话”，等按钮变为“松开发送”再对着 K3 麦克风说一条口令。
+松开后，网页显示识别文本及匹配的预设。可说按钮上的名称或 `command.presets[].aliases` 中的整句，
+例如“靠近冰箱”“打开冰箱”“关闭冰箱”“拉开抽屉”“把书放进篮子”。“停下”回到待命，“继续”重新发出上一条预设。
+识别期间原动作继续运行。要立即停止当前指令，请用空格或“停止动作”。
+
+每次按住最长约 7.5 秒。取消、超时、失权、切换指令或退出移动操作会废弃本次结果。
+未匹配或有歧义时不下发新指令。网页显示匹配结果只代表选择了预设，执行状态以规划器反馈为准。
+
 ## 结果与日志
 
 | 文件 | 所在进程 | 内容 |
