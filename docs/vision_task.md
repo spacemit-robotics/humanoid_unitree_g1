@@ -40,7 +40,7 @@ bash application/native/humanoid_unitree_g1/scripts/download_scenes_g1.sh locoma
 | 选项 | 场景文件 | 内容 |
 | --- | --- | --- |
 | `--dex3` | `resources/xml/scene_dex3.xml` | 平地，支持动态换手和头部相机 |
-| `Tab` 选择办公室或 `--office` | `resources/xml/scene_office_manipulation.xml` | 两层办公室，带 Dex3-1、头部相机、可开合家具和桌面物体 |
+| `Tab` 选择 `scene_locomanilab.xml` 或 `--locomanilab` | `resources/xml/scene_locomanilab.xml` | 单层操作场景，支持动态换手和头部相机 |
 | `--kitchen` | `resources/xml/scene_lml_ithor_kitchen_open_fridge_13.xml` | 厨房，任务为打开面前的冰箱门；机器人同上 |
 
 其它任务按 `resources/scenes/locomanilab/manifest.json` 的 `xml` 文件名去掉 `scene_lml_` 和 `.xml`
@@ -48,7 +48,7 @@ bash application/native/humanoid_unitree_g1/scripts/download_scenes_g1.sh locoma
 指令应与当前环境匹配，网页不会根据指令自动换场景。清单中 `success_check` 为空的场景没有 SDK 自动成功判定。
 Holodeck 117 省略了两幅仅限非商业使用的挂画，素材来源与授权见包内 `scenes/locomanilab/NOTICE.txt`。
 
-装好场景包后，默认平地可以用 `Tab` 热切换到两层移动操作办公室。两者都用 1 ms 步长。
+装好场景包后，默认平地可以用 `Tab` 热切换到单层操作场景。两者都用 1 ms 步长。
 选择机器人能在两个场景中站稳的公共地面，避免站在墙体、家具和楼板边缘。场景加载期间原仿真继续，
 若支撑面或机器人接触不兼容，仿真会保留原场景。退出移动操作并卸下灵巧手后可再切场景。
 更换地图会初始化目标场景里的家具和物品。按 `Backspace` 会重置整场仿真。
@@ -62,36 +62,29 @@ middle_0、middle_1）。场景里没有手指执行器时这组配置不起作�
 仿真加载场景时准备普通和带手两种物理模型，运行时只步进其中一个。平时使用原版假手和 29 个身体执行器。
 进入移动操作时需站稳并留出双手空间，仿真切换到 43 个执行器，收到手指反馈后进入待命。
 停止指令或改发新指令都保留 Dex3。退出时手指先回位，仍碰着物体时等待分离，再恢复原版质量、惯量和假手。
-换手保留基座、身体关节、家具和物品的位姿、速度及仿真时间。默认平地本身没有灵巧手，可先切到办公室。
+换手保留基座、身体关节、家具和物品的位姿、速度及仿真时间。默认平地本身没有灵巧手，可先切到 LocoManiLab。
 
-### 在两层办公室连续操作
+### 在 LocoManiLab 场景连续操作
 
-首次下载后，从 SDK 根目录启动普通仿真。指令执行还需启动下文的大脑进程。
+安装场景包后，从默认平地按 `Tab` 选择 `scene_locomanilab.xml`，按回车，等待左上角显示
+`Active`。热切换保留机器人位置和朝向。也可以直接启动：
 
 ```bash
-output/staging/bin/run_g1.sh --sim --no-tui
+output/staging/bin/run_g1.sh --sim --locomanilab --no-tui
 ```
 
-在 MuJoCo 窗口按 `Tab`，用方向键选择 `scene_office_manipulation.xml` 并按回车，等左上角显示
-`Active`。热切换保留当前位置、朝向和运控。也可在启动时加 `--office`，出生点为一楼原点，面朝 +X。
-正前方是三跑楼梯，左转面向茶水区，右转面向操作桌。
-可先用遥控走近目标，停稳后在 SONIC v1.1 下进入移动操作。完成一项后退出，遥控走到下一处，
-再次进入。换手和换令保留物体状态。上楼方向依次为 +X、−Y、−X，二楼地面高 4.62 m。
+直接启动时机器人位于原点，面向 +X。先遥控机器人走到对应工位，面向物体站稳，再进入移动操作。
 
-| 楼层和位置 | 物体与操作 | 可输入的指令示例 |
-| --- | --- | --- |
-| 一楼北侧，面向 +Y | 冰箱在 x=0，四抽屉柜在 x=−2.48 | `open the fridge door in front of you`、`open the drawer in front of you` |
-| 一楼南侧，面向 −Y | x=−0.5 的桌上有盒装食品与篮子，x=−3 的桌上有杯子 | `put the boxed food in the basket` |
-| 二楼南侧，面向 −Y | x=−0.5 是打开的笔记本电脑，x=−3 是书和篮子 | `close the laptop lid in front of you`、`pick up the book and place it in the basket` |
-| 二楼北侧，面向 +Y | x=−0.5 是四层抽屉柜，可练习低位操作 | `open the lower drawer` |
+| 相对出生点的位置 | 对象 | 网页预设 |
+|---|---|---|
+| 正前方 | 冰箱 | 走到冰箱前、开冰箱、关冰箱 |
+| 左前方 | 抽屉柜 | 拉开抽屉、关抽屉 |
+| 左侧桌面 | 笔记本 | 打开电脑、合上电脑 |
+| 右侧长桌 | 置物篮 | 盒装食品入篮、书本入篮 |
 
-坐标单位为米，表中给出物体位置。示例指令供在线推理使用，回放只按录制的动作执行。
-组合场景不自动导航、传送或计算任务成功率。未安装场景包时，菜单和 `--office` 均使用普通办公室。
-
-启动时，`scripts/prepare_office_scene.py` 以 `scene_office.xml` 为基础生成本地 MJCF，
-复用原有楼板、楼梯、扶手和四张桌子。脚本从已安装的 LocoManiLab v1.0 场景中提取选中物体、
-碰撞排除规则和资源引用。网格和纹理沿用场景包中的文件，评测的初始位姿和任务判定留在原场景。
-装配只依赖 Python 标准库。工位位置在脚本的 `STATIONS` 中，墙面和隔断在 `office_interior.xml` 中。
+切换预设只替换任务指令。场景不自动导航、传送或计算任务成功率。需要停步时点“停止动作”。
+`--office` 仍为双层办公室，不依赖场景包。仿真启动时，`prepare_locomanilab_scene.py` 从本地
+场景包提取家具、道具和碰撞规则，按需装配到 `locomanilab_room.xml` 定义的房间。网格和纹理直接引用场景包。
 
 ### 从源码导出单个场景（可选）
 
@@ -119,7 +112,7 @@ PYTHONNOUSERSITE=1 python -u application/native/humanoid_unitree_g1/scripts/expo
 单机，使用回放的动作段（不加载 GR00T）：
 
 ```bash
-run_g1.sh --sim --kitchen --no-tui                            # 终端 1
+run_g1.sh --sim --locomanilab --no-tui                            # 终端 1
 run_vla_g1.sh --replay chunks.npz --replay-latency 400          # 终端 2
 ```
 
@@ -137,23 +130,22 @@ K3 启动脚本默认设置 `GGML_SPACEMIT_BACKEND=1`，显式设置的环境变
 等日志出现 `vla runtime started` 再发令。预热结果会丢弃，不会传给 SONIC，也不计入动作段。
 
 `components/model_zoo/vla` 的 GR00T 后端只在 K3 上运行，x86_64 上 `vla_runtime` 只支持
-`--replay`。PC 运行仿真、K3 运行 control、HMI 和大脑进程时，按 README 的跨机方式配置 UDP，
-并把 K3 上 `vla_runtime.camera.endpoint` 改为 PC 的地址；规划器与大脑进程在同一台机器上，
+`--replay`。跨机时推荐 PC 运行 `run_driver_g1.sh --sim --locomanilab` 和 `run_hmi_g1.sh --sim`，
+K3 运行 control 和大脑进程。配置好两端的 UDP 地址，将 PC 的 `simulation.mujoco.cameras` 中
+`ego_view` 的发布地址和 K3 的 `vla_runtime.camera.endpoint` 设为同一个 PC 可达地址。
+PC 图传网关按需订阅同一份 RGB 图像，不额外渲染，也不经过 K3 回传。规划器和大脑在同一台 K3 上，
 `state_endpoint` 和 `action_endpoint` 不用改。
 
 ## 网页操作
 
 1. 打开[本机控制页](http://127.0.0.1:8766/)，接管控制。按正常流程进入 DAMP，选择“SONIC v1.1 运控”，
    经 HOME、ZERO 进入 RL。也可从兼容的站立策略在线切入。先结束正在执行的交互动作或步态规划器。
-2. 点“进入移动操作”。状态变为“等待指令”，此时可一直站立等待，规划器不会自动发送第一条预设。
-3. 点“走到冰箱前”“开冰箱”“关冰箱”“拉开抽屉”或“关抽屉”，也可输入指令并发送。中文预设
-   转为配置里的英文提示词，其他文本直接交给模型，建议用英文，最多 255 字节。“等待动作”表示
-   尚未收到可用的动作段，“执行中”表示已收到动作段。回放按文件顺序供给动作，无法验证语言理解。
-4. 运行中直接发新指令即可替换旧指令。点“停止动作”会撤销动作，回到站立、手指松开，仍留在移动操作。
-   点“继续”从当前观测重新发起上一条指令。抓取状态可能已改变。输入“停止”或“继续”也可执行对应操作。
-   键盘焦点在输入框外时，按空格可以停止当前指令。
-5. 点“退出移动操作”交还控制，可继续使用交互动作、SONIC 规划行走或通用步态摇杆，随时再次进入。
-   控制权丢失也会停止指令规划器。
+2. 点“进入移动操作”。网页显示第一视角和“等待指令”，不会自动执行第一条预设。
+3. 按对象选择预设。只接受配置中的预设键，每个键对应固定的英文提示词。“等待动作”表示尚未收到
+   可用的动作段，“执行中”表示已收到动作段。回放按文件顺序供给动作，无法验证语言理解。
+4. 点击另一条预设可直接换令。点“停止动作”或按空格回到站立、手指松开，仍留在移动操作。
+   点“继续”从当前观测重新发起上一条指令，抓取状态可能已改变。
+5. 点“退出移动操作”关闭预览并交还控制，随后可使用交互动作或步态规划器。失去控制权也会退出移动操作。
 
 发出指令后 10 s（`first_chunk_timeout`）内没有可用的首段，或末段播完 0.5 s（`hold_timeout`）
 后仍无新段，规划器进入失败状态并回到待命。检查大脑进程和连接后可重新进入。G1 使用 TCP 5580

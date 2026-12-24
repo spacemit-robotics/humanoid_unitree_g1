@@ -53,13 +53,13 @@ def main():
     """Use the same operation requests as the web controls."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("replay", type=Path)
-    parser.add_argument("--scene", choices=("kitchen", "office"), default="kitchen")
+    parser.add_argument("--scene", choices=("kitchen", "locomanilab"), default="locomanilab")
     args = parser.parse_args()
     steps = [
         "sonic_v1_1", "idle", "action:wave_chest", "finished",
         "planner:gr00t", "wait:9",  # Including planner settle, longer than the first-chunk timeout.
-        "planner:gr00t:open_fridge", "wait:2", "planner:gr00t:close the fridge door in front of you",
-        "wait:1", "planner:gr00t:", "wait:2", "planner:gr00t:close the fridge door in front of you",
+        "planner:gr00t:open_fridge", "wait:2", "planner:gr00t:close_fridge",
+        "wait:1", "planner:gr00t:", "wait:2", "planner:gr00t:close_fridge",
         "wait:2", "planner_stop", "idle",
         "planner:bfm_stick", "stick:-0.20,0,0,1.2", "planner_stop", "idle",
         "planner:gr00t", "planner:gr00t:open_drawer", "wait:2", "planner_stop", "idle", "stand",

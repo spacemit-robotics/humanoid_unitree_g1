@@ -44,3 +44,4 @@ __pycache__/
 /resources/xml/scene_lml_*.xml
 /resources/xml/scene_kitchen.xml
 /resources/xml/scene_office_manipulation.xml
+/resources/xml/scene_locomanilab.xml

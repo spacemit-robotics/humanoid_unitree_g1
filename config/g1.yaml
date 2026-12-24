@@ -72,7 +72,7 @@ robot_base:
                       0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0] # 右臂
 
   # Dex3-1 灵巧手：左、右各 7 个关节，按电机顺序排列。场景模型带同名执行器时生效
-  # （scene_dex3.xml、scene_office_manipulation.xml、scene_lml_*.xml）；不带手的场景和实机后端不使用。
+  # （scene_dex3.xml、scene_locomanilab.xml、scene_lml_*.xml）；不带手的场景和实机后端不使用。
   auxiliary_joints:
     names: [left_hand_thumb_0_joint, left_hand_thumb_1_joint, left_hand_thumb_2_joint,
             left_hand_index_0_joint, left_hand_index_1_joint,
@@ -107,6 +107,7 @@ operator_service:
     port: 8889
     sources:
       - {policy: hiking, sim_preview: "tcp://127.0.0.1:5563", real_rtsp: "rtsp://192.168.60.1:18554/hiking"}
+      - {policy: sonic_v1_1, planner: gr00t, sim_camera: ego_view}
       - {policy: parkour, sim_preview: "tcp://127.0.0.1:5565", preview_input: instinct_walk}
   bind_address: "127.0.0.1"
   port: 8766
@@ -355,10 +356,10 @@ simulation:
 
     # 仿真时间参数
     scene_xml: "scene.xml"      # --stairs 选择 scene_hiking_stairs.xml
-    scene_files: [scene.xml, scene_hiking_stairs.xml, scene_office.xml, scene_rgbd.xml, scene_parkour.xml]
+    scene_files: [scene.xml, scene_hiking_stairs.xml, scene_office.xml, scene_rgbd.xml, scene_parkour.xml, scene_locomanilab.xml]
     sim_dt: 0.001               # 仿真时间步长（秒）
     viewer: true
-    # 办公室和普通场景共用 1 ms 时钟，厨房单独启动时使用 2 ms。
+    # 独立移动操作场景和普通场景共用 1 ms 时钟，厨房单独启动时使用 2 ms。
     scenes:
       scene_kitchen.xml: {sim_dt: 0.002}  # 本地单场景导出
       scene_lml_ithor_kitchen_apple_into_box_13.xml: {sim_dt: 0.002}
@@ -531,11 +532,15 @@ motion_planners:
     command:
       instruction_mode: true  # 空指令只进入或保持待命；切换指令不重置场景。
       presets:
-        - {key: approach_fridge, display_name: 走到冰箱前, instruction: "walk over to the fridge and stand next to it"}
-        - {key: open_fridge, display_name: 开冰箱, instruction: "open the fridge door in front of you"}
-        - {key: close_fridge, display_name: 关冰箱, instruction: "close the fridge door in front of you"}
-        - {key: open_drawer, display_name: 拉开抽屉, instruction: "open the drawer in front of you"}
-        - {key: close_drawer, display_name: 关抽屉, instruction: "close the drawer in front of you"}
+        - {group: 冰箱, key: approach_fridge, display_name: 走到冰箱前, instruction: "walk over to the fridge and stand next to it"}
+        - {group: 冰箱, key: open_fridge, display_name: 开冰箱, instruction: "open the fridge door in front of you"}
+        - {group: 冰箱, key: close_fridge, display_name: 关冰箱, instruction: "close the fridge door in front of you"}
+        - {group: 抽屉柜, key: open_drawer, display_name: 拉开抽屉, instruction: "open the drawer in front of you"}
+        - {group: 抽屉柜, key: close_drawer, display_name: 关抽屉, instruction: "close the drawer in front of you"}
+        - {group: 笔记本, key: open_laptop, display_name: 打开电脑, instruction: "open the laptop lid in front of you"}
+        - {group: 笔记本, key: close_laptop, display_name: 合上电脑, instruction: "close the laptop lid in front of you"}
+        - {group: 置物篮, key: food_into_basket, display_name: 盒装食品入篮, instruction: "put the boxed food in the basket"}
+        - {group: 置物篮, key: book_into_basket, display_name: 书本入篮, instruction: "pick up the book and place it in the basket"}
 
 # ============================================================
 # 大脑进程 vla_runtime（GR00T N1.7 + SONIC v1.1 隐变量接口）

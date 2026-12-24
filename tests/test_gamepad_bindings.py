@@ -199,13 +199,23 @@ class GamepadBindingsTest(unittest.TestCase):
         planner = self.config["motion_planners"]["gr00t"]
         self.assertTrue(planner["requires_auxiliary"])
         self.assertTrue(planner["command"]["instruction_mode"])
-        self.assertEqual([preset["key"] for preset in planner["command"]["presets"]],
-                         ["approach_fridge", "open_fridge", "close_fridge", "open_drawer", "close_drawer"])
+        presets = planner["command"]["presets"]
+        self.assertEqual([p["key"] for p in presets],
+                         ["approach_fridge", "open_fridge", "close_fridge", "open_drawer", "close_drawer",
+                          "open_laptop", "close_laptop", "food_into_basket", "book_into_basket"])
+        self.assertEqual(len({p["group"] for p in presets}), 4)
+        self.assertTrue(all(p["instruction"].isascii() for p in presets))
         # The simulation harness assigns temporary ports. Check the shipped configuration too.
         sim = self.config["simulation"]["mujoco"]
         perception = self.config["perception"]
         brain = self.config["vla_runtime"]
         camera = next(c for c in sim["cameras"] if c["name"] == brain["camera"]["model_input"])
+        self.assertIn("scene_office.xml", sim["scene_files"])
+        self.assertIn("scene_locomanilab.xml", sim["scene_files"])
+        preview = next(s for s in self.config["operator_service"]["camera_preview"]["sources"]
+                       if s.get("planner") == "gr00t")
+        self.assertEqual(preview["policy"], "sonic_v1_1")
+        self.assertEqual(preview["sim_camera"], camera["name"])
         ports = set()
         for source, target in [(camera["endpoint"], brain["camera"]["endpoint"]),
                                (planner["state_endpoint"], brain["state_endpoint"]),

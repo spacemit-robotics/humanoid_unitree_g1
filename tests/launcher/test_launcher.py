@@ -213,6 +213,8 @@ def check_scene_flags(sdk):
     launcher = str(sdk / "output/staging/bin/run_g1.sh")
     for args, error in [(("--real", "--seat"), "仅用于仿真"),
                         (("--sim", "--stairs", "--seat"), "只能选择一个"),
+                        (("--real", "--locomanilab"), "仅用于仿真"),
+                        (("--sim", "--office", "--locomanilab"), "只能选择一个"),
                         (("--real", "--office"), "仅用于仿真"),
                         (("--sim", "--office", "--stairs"), "只能选择一个"),
                         (("--sim", "--seat", "--office"), "只能选择一个"),

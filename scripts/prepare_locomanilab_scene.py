@@ -1,38 +1,31 @@
 #!/usr/bin/env python3
 # Copyright (C) 2026 SpacemiT (Hangzhou) Technology Co. Ltd.
 # SPDX-License-Identifier: Apache-2.0
-"""Compose the continuous G1 office from the SDK map and the optional LocoManiLab v1 pack."""
+"""Assemble a single-room G1 demo from the optional LocoManiLab v1 pack."""
 
 import argparse
 import tempfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-# Body origins are the asset pivots, in office world coordinates (metres, wxyz).
-# The original desks are 0.755 m high. Floor 2 starts at 4.62 m.
+# MuJoCo body pivots (metres, wxyz). The two worktops are 0.755 m high.
 STATIONS = {
     "ithor_kitchen_open_fridge_13": [
-        ("refrigerator_", "0 2.33 .875629", "1 1 0 0"),
+        ("refrigerator_", "2.30 0 .875629", "1 1 -1 -1"),
     ],
     "holodeck_open_drawer_117": [
-        ("chestofdrawers_", "-2.48 2.40 .490518", "1 1 0 0"),
-    ],
-    "ithor_bedroom_boxed_food_into_basket_329": [
-        ("receptacle_main", "-.68 -4.68 .759", "1 0 0 0"),
-        ("item_main", "-.34 -4.64 .798", "1 0 0 -1"),
-    ],
-    "ithor_kitchen_cup_to_sink_13": [
-        ("cup_main", "-3 -4.64 .814", "1 0 0 0"),
-    ],
-    "ithor_bathroom_open_lower_drawer_415": [
-        ("chestofdrawers_", "-.5 2.53 5.1958", "1 1 0 0"),
+        ("chestofdrawers_", "2.34 1.78 .490518", "1 1 -1 -1"),
     ],
     "holodeck_open_laptop_117": [
-        ("laptop_", "-.5 -4.73 5.451", "0 0 1 1"),
+        ("laptop_", "0 2.12 .831", "1 1 0 0"),
+    ],
+    "ithor_bedroom_boxed_food_into_basket_329": [
+        ("receptacle_main", ".72 -2.12 .759", "1 0 0 0"),
+        ("item_main", "1.06 -2.08 .798", "1 0 0 -1"),
     ],
     "ithor_living_room_book_into_basket_209": [
-        ("basket_main", "-3.2 -4.71 5.378", "1 0 0 0"),
-        ("book_main", "-2.82 -4.66 5.478", "1 -1 0 0"),
+        ("basket_main", "-1.1 -2.15 .758", "1 0 0 0"),
+        ("book_main", "-.72 -2.10 .858", "1 -1 0 0"),
     ],
 }
 
@@ -83,20 +76,12 @@ def add_station(scene, source, placements, assets):
 
 def prepare(xml_dir):
     """Write only a complete, changed MJCF. No model assets or benchmark resets are copied."""
-    scene = ET.parse(xml_dir / "scene_office.xml").getroot()
-    scene.set("model", "G1 office mobile manipulation")
-    scene.find("include").set("file", "g1_29dof_dex3_rev_1_0.xml")
-    scene.find("worldbody/light").set("castshadow", "false")  # Fill the lower floor under the slab.
-    scene.find("compiler").set("inertiagrouprange", "3 3")
-    scene.find("default/default[@class='office_static']/geom").set("group", "2")
-    ET.SubElement(scene, "option", cone="elliptic", impratio="20")
-    ET.SubElement(scene, "include", file="office_interior.xml")
-    ET.SubElement(scene, "contact")
+    scene = ET.parse(xml_dir / "locomanilab_room.xml").getroot()
     assets = {}
     for task, placements in STATIONS.items():
         source = ET.parse(xml_dir / f"scene_lml_{task}.xml")
         add_station(scene, source, placements, assets)
-    target = xml_dir / "scene_office_manipulation.xml"
+    target = xml_dir / "scene_locomanilab.xml"
     content = ET.tostring(scene, encoding="utf-8")
     if target.is_file() and target.read_bytes() == content:
         return
@@ -114,7 +99,7 @@ def main():
     try:
         prepare(args.xml_dir)
     except (ET.ParseError, OSError, ValueError) as error:
-        parser.exit(1, f"无法装配两层移动操作办公室。{error}\n"
+        parser.exit(1, f"无法装配 LocoManiLab 移动操作场景。{error}\n"
                        "请检查机型目录并运行 download_scenes_g1.sh locomanilab。\n")
 
 

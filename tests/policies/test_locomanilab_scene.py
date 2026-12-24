@@ -1,14 +1,16 @@
 #!/usr/bin/env python3
 # Copyright (C) 2026 SpacemiT (Hangzhou) Technology Co. Ltd.
 # SPDX-License-Identifier: Apache-2.0
-"""Check office geometry and contacts offline with the optional scene pack and MuJoCo 3.4."""
+"""Check the separate G1 scenes and object contacts offline with the optional scene pack and MuJoCo 3.4."""
 
+import json
 from pathlib import Path
 import subprocess
 import sys
 
 import mujoco as mj
 import numpy as np
+import yaml
 
 
 def load(path):
@@ -19,24 +21,21 @@ def load(path):
     return model, data
 
 
-def check_office(xml, model, data):
-    """Check the two stair landings, all treads and the mobile manipulation rig."""
-    plain, reference = load(xml / "scene_office.xml")
-    assert model.nu == 43
+def check_scenes(xml, model):
+    """The two-floor office remains independent of the task pack and Dex3."""
+    plain, _ = load(xml / "scene_office.xml")
+    assert plain.nu == 29 and model.nu == 43
     for name in ("head_camera", "rgbd_camera", "instinct_camera"):
         assert model.camera(name).id >= 0
     stairs = [plain.geom(i).name for i in range(plain.ngeom)
               if plain.geom(i).name.startswith(("tread_", "landing_", "upper_"))]
     assert len(stairs) == 28 + 2 + 4
-    for name in stairs:
-        assert model.geom(name).group[0] == 2, name
-        np.testing.assert_allclose(model.geom(name).size, plain.geom(name).size)
-        np.testing.assert_allclose(data.geom(name).xpos, reference.geom(name).xpos)
-        np.testing.assert_allclose(data.geom(name).xmat, reference.geom(name).xmat)
+    assert all(model.geom(i).name not in stairs for i in range(model.ngeom))
+    assert model.opt.timestep == .001
 
 
 def check_furniture(model, data):
-    """Sweep individual doors, drawers and lid, then let all six free props settle together."""
+    """Sweep individual doors, drawers and lid, then let all tabletop props settle together."""
     root = model.body("pelvis").id
     free = []
     moving = []
@@ -48,7 +47,7 @@ def check_furniture(model, data):
             free.append(body)
         else:
             moving.append(joint)
-    assert len(free) == 6 and len(moving) == 18
+    assert len(free) == 5 and len(moving) == 14, (len(free), len(moving))
     for joint in moving:
         address = model.jnt_qposadr[joint]
         for position in np.linspace(*model.jnt_range[joint], 11):
@@ -59,7 +58,7 @@ def check_furniture(model, data):
 
     mj.mj_forward(model, data)
     start = data.xpos[free].copy()
-    # Hold only the G1 at the spawn while gravity acts on the office.
+    # Hold only the G1 at the spawn while gravity acts on the objects.
     robot = model.body_rootid[model.jnt_bodyid] == root
     qend = model.jnt_qposadr[~robot].min()
     vend = model.jnt_dofadr[~robot].min()
@@ -77,11 +76,16 @@ def main():
     """Build and verify the same MJCF used by the simulation launcher."""
     machine = Path(__file__).resolve().parents[2]
     xml = machine / "resources/xml"
-    subprocess.run([sys.executable, str(machine / "scripts/prepare_office_scene.py"), str(xml)], check=True)
-    model, data = load(xml / "scene_office_manipulation.xml")
-    check_office(xml, model, data)
+    manifest = json.loads((machine / "resources/scenes/locomanilab/manifest.json").read_text())
+    prompts = {t["prompt"] for t in manifest["tasks"]}
+    config = yaml.safe_load((machine / "config/g1.yaml").read_text())
+    for preset in config["motion_planners"]["gr00t"]["command"]["presets"]:
+        assert preset["instruction"] in prompts, preset["key"]
+    subprocess.run([sys.executable, str(machine / "scripts/prepare_locomanilab_scene.py"), str(xml)], check=True)
+    model, data = load(xml / "scene_locomanilab.xml")
+    check_scenes(xml, model)
     check_furniture(model, data)
-    print("PASS original stairs, three cameras, 18 furniture joints and six stable tabletop objects")
+    print("PASS separate office, G1 cameras, furniture travel and five stable tabletop objects")
 
 
 if __name__ == "__main__":

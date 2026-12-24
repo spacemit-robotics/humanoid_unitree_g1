@@ -78,8 +78,8 @@ PC 额外安装 `libzmq3-dev libegl1-mesa-dev`。
 
 大脑进程 `vla_runtime`（GR00T N1.7）根据头部相机图像和任务指令，给“SONIC v1.1 运控”提供
 动作隐变量和 Dex3-1 手指目标。PC 上可以回放录制的动作段。安装场景包后，正常启动仿真，
-在 MuJoCo 窗口按 `Tab`，选中 `scene_office_manipulation.xml` 后按回车。也可用 `--office`
-直接进入同一座两层办公室。未安装场景包时，办公室保留原有楼梯和工位。
+在 MuJoCo 窗口按 `Tab`，选中 `scene_locomanilab.xml` 后按回车。也可用 `--locomanilab`
+直接进入单层操作场景。`--office` 始终进入原来的双层办公室。
 
 ```bash
 output/staging/bin/download_scenes_g1.sh locomanilab         # 首次下载场景包
@@ -87,7 +87,7 @@ output/staging/bin/run_g1.sh --sim --no-tui                          # 终端 1
 output/staging/bin/run_vla_g1.sh --replay chunks.npz          # 终端 2
 ```
 
-网页接管后切到 SONIC v1.1，停稳再点“进入移动操作”。此时装上 Dex3，随后可点预设或发文字指令。
+网页接管后切到 SONIC v1.1，停稳再点“进入移动操作”。此时装上 Dex3，网页显示第一视角。点击预设即可操作。
 停止和换令都会保留灵巧手。退出模式后恢复普通遥控和假手，物体状态不变。
 单独的平地和厨房入口及操作步骤见[移动操作说明](docs/vision_task.md)。
 
@@ -178,7 +178,7 @@ run_hmi_g1.sh --sim    # 终端 3：操作服务
 run_hmi_tui_g1.sh      # 终端 4：连接操作服务的 TUI
 ```
 
-三个核心进程也可分布在 PC 与 K3 上：PC 启动 driver，K3 启动 control 和 HMI；先在两端 `config/g1.yaml` 中配置 UDP 通信地址与端口，并确保网络互通。分终端启动时不要同时运行一键启动器。
+三个核心进程也可分布在 PC 与 K3 上：移动操作推荐 PC 启动 driver 和 HMI，K3 启动 control 和大脑进程。分开运行的 `run_hmi_g1.sh --sim` 也会启动本地图传网关。先在两端 `config/g1.yaml` 中配置 UDP 通信地址与端口，并确保网络互通。分终端启动时不要同时运行一键启动器。
 
 **sim2sim（双终端）**：
 
