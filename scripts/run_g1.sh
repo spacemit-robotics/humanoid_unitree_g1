@@ -10,7 +10,7 @@ usage() {
     echo "仿真默认启动 TUI；实机默认启动三个核心进程，网页和 App 共用 HMI。"
     echo "--seat 从 37 cm 航空箱平面开始，限 MuJoCo 仿真。"
     echo "--stairs 使用 16 cm 直梯；--office 使用办公室三跑楼梯。--parkour 使用跑酷综合场。场景不改变运控模型。"
-    echo "--locomanilab 进入独立移动操作场景，需安装 locomanilab 场景包。"
+    echo "--locomanilab 进入连续开关抽屉场景，需安装 locomanilab 场景包。"
     echo "--dex3 使用带 Dex3 灵巧手和头部相机的平地场景；--kitchen 打开冰箱场景。--lml=TASK 选择已下载的移动操作场景。"
 }
 

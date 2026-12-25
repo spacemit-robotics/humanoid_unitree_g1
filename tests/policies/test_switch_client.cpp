@@ -203,6 +203,13 @@ int main(int argc, char **argv) {
                     if (s.planner.phase == "FAILED") throw std::runtime_error("planner failed: " + s.planner.detail);
                     if (s.planner.name != name || s.planner.phase != "RUNNING") return false;
                     if (split == std::string::npos) return true;
+                    // A goal already satisfied in simulation can return to standby before the first chunk.
+                    if (!argument.empty() && s.request.sequence == reply.request.sequence + 1 &&
+                        s.request.phase == "completed" && s.planner.accepted && s.planner.preset_argument.empty() &&
+                        s.planner.detail.rfind("仿真目标已达到", 0) == 0) {
+                        std::cout << "PASS simulation goal -> " << argument << std::endl;
+                        return true;
+                    }
                     return s.request.sequence == reply.request.sequence && s.request.phase == "completed" &&
                         s.planner.preset_argument == argument &&
                         (argument.empty() ? s.planner.plan_count == 0 : s.planner.plan_count > 0);

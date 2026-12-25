@@ -208,11 +208,11 @@ class GamepadBindingsTest(unittest.TestCase):
         self.assertTrue(planner["requires_auxiliary"])
         self.assertTrue(planner["command"]["instruction_mode"])
         presets = planner["command"]["presets"]
-        self.assertEqual([p["key"] for p in presets],
-                         ["approach_fridge", "open_fridge", "close_fridge", "open_drawer", "close_drawer",
-                          "open_laptop", "close_laptop", "food_into_basket", "book_into_basket"])
-        self.assertEqual([p["sim_goal"] for p in presets], list(range(1, 10)))
-        self.assertEqual(len({p["group"] for p in presets}), 4)
+        self.assertEqual([(p["key"], p["sim_goal"]) for p in presets], [("open_drawer", 1), ("close_drawer", 2)])
+        self.assertEqual([p["display_name"] for p in presets], ["拉开抽屉", "关抽屉"])
+        self.assertEqual({p["group"] for p in presets}, {"抽屉柜"})
+        self.assertIn("打开抽屉", presets[0]["aliases"])
+        self.assertIn("关上抽屉", presets[1]["aliases"])
         self.assertTrue(all(p["instruction"].isascii() for p in presets))
         # The simulation harness assigns temporary ports. Check the shipped configuration too.
         sim = self.config["simulation"]["mujoco"]

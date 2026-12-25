@@ -79,7 +79,7 @@ PC 额外安装 `libzmq3-dev libegl1-mesa-dev`。
 大脑进程 `vla_runtime`（GR00T N1.7）根据头部相机图像和任务指令，给“SONIC v1.1 运控”提供
 动作隐变量和 Dex3-1 手指目标。PC 上可以回放录制的动作段。安装场景包后，正常启动仿真，
 在 MuJoCo 窗口按 `Tab`，选中 `scene_locomanilab.xml` 后按回车。也可用 `--locomanilab`
-直接进入单层操作场景。`--office` 始终进入原来的双层办公室。
+直接从抽屉柜前开始。`--office` 始终进入原来的双层办公室。
 
 ```bash
 output/staging/bin/download_scenes_g1.sh locomanilab         # 首次下载场景包
@@ -87,10 +87,10 @@ output/staging/bin/run_g1.sh --sim --no-tui                          # 终端 1
 output/staging/bin/run_vla_g1.sh --replay chunks.npz          # 终端 2
 ```
 
-网页接管后切到 SONIC v1.1，停稳再点“进入移动操作”。此时装上 Dex3，网页显示第一视角。点击预设即可操作。
+网页接管后切到 SONIC v1.1，停稳再点“进入移动操作”。此时装上 Dex3，网页显示第一视角。用“拉开抽屉”和“关抽屉”操作同一个抽屉。
 配置[控制板麦克风](docs/vision_task.md#按住说话)后，也可以按住说话，用中文选择同一组预设。
 停止和换令都会保留灵巧手。退出模式后恢复普通遥控和假手，物体状态不变。
-在 LocoManiLab 组合场景中，九条预设共用[仿真辅助停止](docs/vision_task.md#仿真辅助停止)，达到目标后自动回到移动操作待命。
+抽屉演示使用[仿真辅助停止](docs/vision_task.md#仿真辅助停止)，目标抽屉达到相应开度并保持 1 秒后自动回到待命。
 单独的平地和厨房入口及操作步骤见[移动操作说明](docs/vision_task.md)。
 
 在线推理时在 K3 上放置配套的 `model.gguf` 和 `mmproj.gguf`，运行 `run_vla_g1.sh` 时省略

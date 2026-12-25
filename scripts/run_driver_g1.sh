@@ -63,7 +63,8 @@ if [[ "$BACKEND" == mujoco ]]; then
     ROOM="$XML_DIR/scene_locomanilab.xml"
     BUILDER="$(dirname "$(readlink -f "$0")")/prepare_locomanilab_scene.py"
     if [[ -f "$PACK" && ( ! -f "$ROOM" || "$PACK" -nt "$ROOM" ||
-          "$XML_DIR/locomanilab_room.xml" -nt "$ROOM" || "$BUILDER" -nt "$ROOM" ) ]]; then
+          "$XML_DIR/scene_lml_holodeck_open_drawer_117.xml" -nt "$ROOM" ||
+          "$XML_DIR/scene_lml_holodeck_close_drawer_117.xml" -nt "$ROOM" || "$BUILDER" -nt "$ROOM" ) ]]; then
         if ! python3 "$BUILDER" "$XML_DIR" && [[ "$SCENE" == scene_locomanilab.xml ]]; then
             exit 1
         fi

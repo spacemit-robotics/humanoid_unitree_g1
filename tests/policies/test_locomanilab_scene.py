@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 import subprocess
 import sys
+import xml.etree.ElementTree as ET
 
 import mujoco as mj
 import numpy as np
@@ -32,85 +33,71 @@ def check_scenes(xml, model):
     assert len(stairs) == 28 + 2 + 4
     assert all(model.geom(i).name not in stairs for i in range(model.ngeom))
     assert model.opt.timestep == .001
+    assert model.geom("floor").group[0] == 2
 
 
-def check_stations(xml, model, data):
-    """Compare each work area in the reference robot frame with its packed starting scene."""
-    stations = [
-        ("ithor_kitchen_open_fridge_13", (1.4481, .1922, -.086425), ("refrigerator_",)),
-        ("holodeck_open_drawer_117", (1.545, 1.03, 0), ("chestofdrawers_",)),
-        ("holodeck_open_laptop_117", (0, 1.5, np.pi / 2), ("laptop_",)),
-        ("ithor_bedroom_boxed_food_into_basket_329", (.9, -1.5, -np.pi / 2), ("receptacle_main", "item_main")),
-        ("ithor_living_room_book_into_basket_209", (-.9, -1.5, -np.pi / 2), ("basket_main", "book_main")),
-    ]
-    names = [model.body(i).name for i in range(model.nbody)]
-    for task, (x, y, yaw), objects in stations:
-        source, start = load(xml / f"scene_lml_{task}.xml")
-        mj.mj_resetDataKeyframe(source, start, source.key("scene_init").id)
-        mj.mj_forward(source, start)
-        mj.mj_resetDataKeyframe(model, data, model.key("scene_init").id)
-        data.qpos[:2] = (x, y)
-        data.qpos[3:7] = (np.cos(yaw / 2), 0, 0, np.sin(yaw / 2))
-        mj.mj_forward(model, data)
-        rotation = data.body("pelvis").xmat.reshape(3, 3).T
-        for prefix in objects:
-            assert any(name.startswith(prefix) for name in names), prefix
-        for i, name in enumerate(names):
-            if not name.startswith(objects):
-                continue
-            pos = rotation @ (data.xpos[i] - [x, y, 0])
-            mat = rotation @ data.xmat[i].reshape(3, 3)
-            # A small clearance above the table avoids overlap in the packed basket tasks.
-            np.testing.assert_allclose(pos[:2], start.body(name).xpos[:2], atol=.0001, err_msg=name)
-            assert abs(pos[2] - start.body(name).xpos[2]) < .002, name
-            np.testing.assert_allclose(mat.ravel(), start.body(name).xmat, atol=.0001, err_msg=name)
-        for contact in data.contact:
-            bodies = [model.body(model.geom_bodyid[g]).name for g in contact.geom]
-            geoms = [model.geom(g).name for g in contact.geom]
-            if any(name.endswith("_desk") for name in geoms):
-                assert not any(name == "pelvis" or "_hip_" in name for name in bodies), task
-        del source, start
+def check_drawer(xml, model, data, presets):
+    """The two buttons must operate the same joint from one uninterrupted initial scene."""
+    scene = ET.parse(xml / "scene_locomanilab.xml")
+    furniture = scene.findall("worldbody/frame/body")
+    assert len(furniture) == 1 and furniture[0].get("name").startswith("chestofdrawers_")
+    goals = {e.get("name"): e.get("data") for e in scene.findall("custom/text")}
+    assert set(goals) == {"sim_goal_1", "sim_goal_2"}
+    assert not scene.findall("custom/numeric")
+    assert [p["key"] for p in presets] == ["open_drawer", "close_drawer"]
     mj.mj_resetDataKeyframe(model, data, model.key("scene_init").id)
     mj.mj_forward(model, data)
+    target = None
+    for preset in presets:
+        op = "max_ge" if preset["key"] == "open_drawer" else "max_le"
+        path = xml / f"scene_lml_holodeck_{preset['key']}_117.xml"
+        task = ET.parse(path).find("custom")
+        assert preset["instruction"] == task.find("text[@name='scene_task']").get("data")
+        name = task.find("text[@name='scene_task_joint']").get("data")
+        assert target is None or name == target
+        target = name
+        lo, hi, threshold, hold = task.find("numeric[@name='scene_task_success']").get("data").split()
+        assert goals[f"sim_goal_{preset['sim_goal']}"] == f"{hold} {op} {threshold} {name}"
+        joint = model.joint(name)
+        assert joint.type[0] == mj.mjtJoint.mjJNT_SLIDE
+        np.testing.assert_allclose(joint.range, [float(lo), float(hi)])
+        source, start = load(path)
+        mj.mj_resetDataKeyframe(source, start, source.key("scene_init").id)
+        mj.mj_forward(source, start)
+        # The original close task starts open. Never import that keyframe into the continuous demo.
+        address = joint.qposadr[0]
+        assert data.qpos[address] == 0
+        assert np.isclose(start.qpos[source.joint(name).qposadr[0]], float(lo if op == "max_ge" else hi))
+        if op == "max_ge":
+            # Compare by name because the deleted desk and props occupied qpos slots.
+            assert model.nq == 7 + 29 + 14 + 8  # Floating base, body, Dex3, dresser.
+            np.testing.assert_allclose(data.qpos[:50], start.qpos[:50])
+            for i in range(model.njnt):
+                name = model.joint(i).name
+                if name.startswith("chestofdrawers_"):
+                    np.testing.assert_allclose(data.joint(name).qpos, start.joint(name).qpos)
+                    np.testing.assert_allclose(data.joint(name).xanchor, start.joint(name).xanchor)
+                    np.testing.assert_allclose(data.joint(name).xaxis, start.joint(name).xaxis)
+        np.testing.assert_allclose(data.camera("head_camera").xpos, start.camera("head_camera").xpos)
+        np.testing.assert_allclose(data.camera("head_camera").xmat, start.camera("head_camera").xmat)
+        del source, start
 
-
-def check_furniture(model, data):
-    """Sweep individual doors, drawers and lid, then let all tabletop props settle together."""
-    root = model.body("pelvis").id
-    free = []
-    moving = []
-    for joint in range(model.njnt):
-        body = model.body_rootid[model.jnt_bodyid[joint]]
-        if body == root:
-            continue
-        if model.jnt_type[joint] == mj.mjtJoint.mjJNT_FREE:
-            free.append(body)
-        else:
-            moving.append(joint)
-    assert len(free) == 5 and len(moving) == 14, (len(free), len(moving))
-    for joint in moving:
-        address = model.jnt_qposadr[joint]
-        initial = data.qpos[address]
-        for position in np.linspace(*model.jnt_range[joint], 11):
-            data.qpos[address] = position
+    # Check spawn clearance, then test the furniture alone. Frozen, outstretched hands in the
+    # scene_init keyframe would block the slide, just as they do in the benchmark asset.
+    body = model.jnt_bodyid[joint.id]
+    assert all(c.dist > -.001 for c in data.contact if body in model.geom_bodyid[c.geom])
+    data.qpos[0] -= .6
+    neighbours = [model.jnt_qposadr[i] for i in range(model.njnt) if i != joint.id and
+                  model.jnt_type[i] == mj.mjtJoint.mjJNT_SLIDE and model.joint(i).name.startswith("chestofdrawers_")]
+    assert len(neighbours) == 3
+    for _ in range(2):
+        for fraction in np.abs(np.linspace(-1, 1, 41)):
+            data.qpos[address] = (1 - fraction) * joint.range[1]
             mj.mj_forward(model, data)
-            assert all(c.dist > -0.001 for c in data.contact), model.joint(joint).name
-        data.qpos[address] = initial
-
-    mj.mj_forward(model, data)
-    start = data.xpos[free].copy()
-    # Hold only the G1 at the spawn while gravity acts on the objects.
-    robot = model.body_rootid[model.jnt_bodyid] == root
-    qend = model.jnt_qposadr[~robot].min()
-    vend = model.jnt_dofadr[~robot].min()
-    for _ in range(round(3 / model.opt.timestep)):
-        data.qpos[:qend] = model.qpos0[:qend]
-        data.qvel[:vend] = 0
-        mj.mj_step(model, data)
-    np.testing.assert_allclose(data.xpos[free], start, atol=.005)
-    assert np.max(np.abs(data.qvel[vend:])) < .01
-    supported = {model.body_rootid[model.geom_bodyid[g]] for contact in data.contact for g in contact.geom}
-    assert set(free) <= supported
+            assert not np.any(data.qpos[neighbours])
+            for contact in data.contact:
+                if body in model.geom_bodyid[contact.geom]:
+                    assert contact.dist > -.001, (target, contact.dist)
 
 
 def main():
@@ -122,15 +109,12 @@ def main():
     config = yaml.safe_load((machine / "config/g1.yaml").read_text())
     for preset in config["motion_planners"]["gr00t"]["command"]["presets"]:
         key = preset["key"]
-        assert preset["instruction"] in prompts.values(), key
-        if key in ("open_drawer", "close_drawer"):
-            assert preset["instruction"] == prompts[f"scene_lml_holodeck_{key}_117.xml"]
+        assert preset["instruction"] == prompts[f"scene_lml_holodeck_{key}_117.xml"]
     subprocess.run([sys.executable, str(machine / "scripts/prepare_locomanilab_scene.py"), str(xml)], check=True)
     model, data = load(xml / "scene_locomanilab.xml")
     check_scenes(xml, model)
-    check_stations(xml, model, data)
-    check_furniture(model, data)
-    print("PASS separate office, G1 cameras, five reference poses, furniture travel and five stable tabletop objects")
+    check_drawer(xml, model, data, config["motion_planners"]["gr00t"]["command"]["presets"])
+    print("PASS independent office, matching Holodeck 117 poses, two live goals and full travel of the target drawer")
 
 
 if __name__ == "__main__":

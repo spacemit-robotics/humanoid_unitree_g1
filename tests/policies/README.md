@@ -81,11 +81,11 @@ python3 -B application/native/humanoid_unitree_g1/tests/policies/test_runtime.py
 `velocity` 步骤把速度交给规划器。第二条命令在规划器运行时切换模式，交接前规划器先收步
 并交还参考；回到 SONIC 运控后规划器重新加载。
 
-带灵巧手的场景、厨房场景，以及用回放的动作段走通 相机流 → 大脑进程 → 规划器 → 跟踪策略：
+带灵巧手的平地、抽屉演示场景，以及用回放的动作段走通相机流 → 大脑进程 → 规划器 → 跟踪策略：
 
 ```bash
 python3 -B application/native/humanoid_unitree_g1/tests/policies/test_runtime.py --scene dex3 --initial sonic_v1_1 --no-lock-memory --policies idle wait:10
-python3 -B application/native/humanoid_unitree_g1/tests/policies/test_runtime.py --scene kitchen --initial sonic_v1_1 --no-lock-memory --vla-replay chunks.npz --policies idle planner:gr00t planner:gr00t:open_fridge planner:gr00t: planner_stop idle
+python3 -B application/native/humanoid_unitree_g1/tests/policies/test_runtime.py --scene locomanilab --initial sonic_v1_1 --no-lock-memory --vla-replay chunks.npz --policies idle planner:gr00t planner:gr00t:open_drawer planner:gr00t: planner_stop idle
 python3 -B application/native/humanoid_unitree_g1/tests/policies/test_mobile_manipulation.py chunks.npz
 ```
 
@@ -97,13 +97,13 @@ python3 -B application/native/humanoid_unitree_g1/tests/policies/test_mobile_man
 `run_vla_g1.sh --replay`，按文件里的动作段发布，`--vla-replay-latency <毫秒>` 给出每段的耗时
 （默认 400）；操作端、本地感知流、状态和动作段使用测试副本里的独立端口，日志在输出目录的 `vla.log`。
 `planner:gr00t` 只进入待命，`planner:gr00t:KEY` 只发送预设键，末尾保留空参数
-`planner:gr00t:` 停止当前指令，`planner_stop` 退出规划器。`test_mobile_manipulation.py` 默认在单层操作场景中验证
+`planner:gr00t:` 停止当前指令，`planner_stop` 退出规划器。`test_mobile_manipulation.py` 在抽屉演示场景中验证
 切入 SONIC v1.1、挥手、长时间待命、发令、换令、停止、继续、退出、摇杆后退、再次进入和切回站立。
-它检查连续时间、行走后的位置、两次进出的执行器数和机体质量，以及四条指令的动作段。建议使用至少 30 段能保持站立的
+它检查连续时间、行走后的位置、两次进出的执行器数和机体质量，以及四次拉开指令的动作段。站立回放期间抽屉保持关闭，发送关抽屉指令时还会验证自动停止。建议使用至少 30 段能保持站立的
 SONIC v1.1 动作，每段 64 帧，包含两只手的目标。回放只验证控制链路。
 
 在安装场景包后，可用以下两条命令验证移动操作场景。第一条需要 Python MuJoCo 3.4 和 NumPy，
-独立检查办公室与操作场景分离、相机、五个工位与原场景的相对位姿、桌沿碰撞、家具行程与桌面物体静置稳定性。第二条使用 SDK 进程验证连续控制。
+独立检查办公室与操作场景分离、相机和柜体与原始场景的相对位姿、两条指令的目标关节、停止阈值及滑轨行程。第二条使用 SDK 进程验证连续控制。
 
 ```bash
 python3 -B application/native/humanoid_unitree_g1/tests/policies/test_locomanilab_scene.py

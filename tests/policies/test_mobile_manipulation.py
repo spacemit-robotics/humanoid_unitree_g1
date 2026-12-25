@@ -42,6 +42,10 @@ def check_hands(control):
             raise RuntimeError("Missing Dex3 targets while attached")
     if any(t < times[1] or times[2] < t < times[3] or t > times[4] for t in samples):
         raise RuntimeError("Unexpected Dex3 feedback from the bare model")
+    # A standing replay does not move the drawer. Closing it should return to standby without a chunk.
+    hmi = next(control.parent.glob("g1_hmi*/events.log")).read_text(encoding="utf-8")
+    if hmi.count("simulation goal close_drawer reached") != 1 or "simulation goal open_drawer reached" in hmi:
+        raise RuntimeError("Expected automatic standby only for the already closed drawer")
     chunks = rows(control / "control_brain.csv")
     commands = [key for key, _ in groupby(chunks, key=lambda row: row["instruction_sequence"])]
     if len(commands) != 4 or len(set(commands)) != 4:
@@ -53,13 +57,13 @@ def main():
     """Use the same operation requests as the web controls."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("replay", type=Path)
-    parser.add_argument("--scene", choices=("kitchen", "locomanilab"), default="locomanilab")
+    parser.add_argument("--scene", choices=("locomanilab",), default="locomanilab")
     args = parser.parse_args()
     steps = [
         "sonic_v1_1", "idle", "action:wave_chest", "finished",
         "planner:gr00t", "wait:9",  # Including planner settle, longer than the first-chunk timeout.
-        "planner:gr00t:open_fridge", "wait:2", "planner:gr00t:close_fridge",
-        "wait:1", "planner:gr00t:", "wait:2", "planner:gr00t:close_fridge",
+        "planner:gr00t:open_drawer", "wait:2", "planner:gr00t:close_drawer",
+        "wait:1", "planner:gr00t:open_drawer", "wait:1", "planner:gr00t:", "wait:2", "planner:gr00t:open_drawer",
         "wait:2", "planner_stop", "idle",
         "planner:bfm_stick", "stick:-0.20,0,0,1.2", "planner_stop", "idle",
         "planner:gr00t", "planner:gr00t:open_drawer", "wait:2", "planner_stop", "idle", "stand",
@@ -71,7 +75,8 @@ def main():
     if any(float(b["device_time_s"]) < float(a["device_time_s"]) for a, b in zip(states, states[1:])):
         raise RuntimeError("Simulation clock reset")
     before = next(row for row in states if row["step"] == str(steps.index("planner:bfm_stick")))
-    after = next(row for row in states if row["step"] == str(steps.index("planner:gr00t:open_drawer")))
+    reentry = steps.index("planner:gr00t:open_drawer", steps.index("planner:bfm_stick"))
+    after = next(row for row in states if row["step"] == str(reentry))
     if float(after["x"]) >= float(before["x"]) - 0.15:
         raise RuntimeError("Expected to retain the backwards movement on re-entry")
     print(f"PASS continuous time and position across {len(states)} simulation samples")
