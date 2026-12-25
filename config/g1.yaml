@@ -71,6 +71,26 @@ robot_base:
                       0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, # 左臂
                       0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0] # 右臂
 
+  # Dex3-1 灵巧手：左、右各 7 个关节，按电机顺序排列。场景模型带同名执行器时生效
+  # （scene_dex3.xml、scene_locomanilab.xml、scene_lml_*.xml）；不带手的场景和实机后端不使用。
+  auxiliary_joints:
+    names: [left_hand_thumb_0_joint, left_hand_thumb_1_joint, left_hand_thumb_2_joint,
+            left_hand_index_0_joint, left_hand_index_1_joint,
+            left_hand_middle_0_joint, left_hand_middle_1_joint,
+            right_hand_thumb_0_joint, right_hand_thumb_1_joint, right_hand_thumb_2_joint,
+            right_hand_index_0_joint, right_hand_index_1_joint,
+            right_hand_middle_0_joint, right_hand_middle_1_joint]
+    kp: [8.0, 8.0, 8.0, 8.0, 8.0, 8.0, 8.0,
+         8.0, 8.0, 8.0, 8.0, 8.0, 8.0, 8.0]
+    kd: [0.3, 0.3, 0.3, 0.3, 0.3, 0.3, 0.3,
+         0.3, 0.3, 0.3, 0.3, 0.3, 0.3, 0.3]
+    default_pos: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+                  0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    lower: [-1.0472, -0.724312, 0.0, -1.5708, -1.74533, -1.5708, -1.74533,
+            -1.0472, -1.0472, -1.74533, 0.0, 0.0, 0.0, 0.0]
+    upper: [1.0472, 1.0472, 1.74533, 0.0, 0.0, 0.0, 0.0,
+            1.0472, 0.724312, 0.0, 1.5708, 1.74533, 1.5708, 1.74533]
+
 # Same runtime configuration for simulation and hardware.
 # run_driver_g1.sh --sim selects MuJoCo; hardware starts in POWER_OFF.
 driver:
@@ -82,11 +102,13 @@ whole_body:
 # Shared terminal, web, Android and gamepad operator service.
 operator_service:
   hotspot_profile_name: "SpacemiT-G1-AP"
+  instruction_asr_port: 5583  # 可选的仿真按住说话，使用 control 主机。两端设置 HUMANOID_ASR_TOKEN 后启用。
   action_preview_root: "resources/action_previews"
   camera_preview:
     port: 8889
     sources:
       - {policy: hiking, sim_preview: "tcp://127.0.0.1:5563", real_rtsp: "rtsp://192.168.60.1:18554/hiking"}
+      - {policy: sonic_v1_1, planner: gr00t, sim_camera: ego_view}
       - {policy: parkour, sim_preview: "tcp://127.0.0.1:5565", preview_input: instinct_walk}
   bind_address: "127.0.0.1"
   port: 8766
@@ -335,9 +357,33 @@ simulation:
 
     # 仿真时间参数
     scene_xml: "scene.xml"      # --stairs 选择 scene_hiking_stairs.xml
-    scene_files: [scene.xml, scene_hiking_stairs.xml, scene_office.xml, scene_rgbd.xml, scene_stairs.xml, scene_parkour.xml]
+    scene_files: [scene.xml, scene_hiking_stairs.xml, scene_office.xml, scene_rgbd.xml, scene_parkour.xml, scene_locomanilab.xml]
     sim_dt: 0.001               # 仿真时间步长（秒）
     viewer: true
+    # 独立移动操作场景和普通场景共用 1 ms 时钟，厨房单独启动时使用 2 ms。
+    scenes:
+      scene_kitchen.xml: {sim_dt: 0.002}  # 本地单场景导出
+      scene_lml_ithor_kitchen_apple_into_box_13.xml: {sim_dt: 0.002}
+      scene_lml_ithor_kitchen_approach_fridge_13.xml: {sim_dt: 0.002}
+      scene_lml_ithor_kitchen_bend_and_put_apple_on_plate_13.xml: {sim_dt: 0.002}
+      scene_lml_ithor_kitchen_bread_on_plate_13.xml: {sim_dt: 0.002}
+      scene_lml_ithor_kitchen_close_cabinet_13.xml: {sim_dt: 0.002}
+      scene_lml_ithor_kitchen_close_drawer_13.xml: {sim_dt: 0.002}
+      scene_lml_ithor_kitchen_close_fridge_13.xml: {sim_dt: 0.002}
+      scene_lml_ithor_kitchen_cup_to_sink_13.xml: {sim_dt: 0.002}
+      scene_lml_ithor_kitchen_open_cabinet_13.xml: {sim_dt: 0.002}
+      scene_lml_ithor_kitchen_open_drawer_13.xml: {sim_dt: 0.002}
+      scene_lml_ithor_kitchen_open_fridge_13.xml: {sim_dt: 0.002}
+
+    # 头部相机的 RGB 相机流，vla_runtime 订阅；有订阅端且场景带 head_camera 时才渲染。
+    cameras:
+      - name: ego_view
+        camera: head_camera
+        endpoint: "tcp://*:5580"
+        width: &ego_width 320
+        height: &ego_height 240
+        fps: 20
+        geom_groups: [1, 2]     # 只画外观 geom，不画碰撞体
 
     depth:
       fps: 30.0               # 与实机深度采集频率对齐，RL 仍为 50 Hz
@@ -470,6 +516,67 @@ motion_planners:
     random_seed: 1234
     allowed_pred_num_tokens: [0, 0, 0, 1, 1, 1, 0, 0, 0, 0, 0]
     runtime: {provider: spacemit, threads: 4, affinity: "8;10;12;14", ort_spinning: false}
+
+  # GR00T N1.7 在 vla_runtime 进程里按头部相机图像和任务指令推理，输出 SONIC v1.1 的隐变量
+  # 和灵巧手关节目标；本规划器把机器人状态发给它，把收到的动作段交给 sonic_v1_1 跟踪。
+  gr00t:
+    display_name: 移动操作
+    requires_auxiliary: true
+    type: brain
+    reference_type: latent/v1
+    category: realtime
+    enabled_in: [sim]
+    state_endpoint: "tcp://*:5581"            # 机器人状态和任务指令（绑定）
+    action_endpoint: "tcp://127.0.0.1:5582"   # vla_runtime 的动作段地址；跨机时改成对端 IP
+    max_latency: 1.0
+    first_chunk_timeout: 10
+    hold_timeout: 0.5
+    command:
+      instruction_mode: true  # 空指令只进入或保持待命；切换指令不重置场景。
+      presets:
+        # 与 Holodeck 117 的目标抽屉和原始指令对应，网页和语音共用。
+        - {group: 抽屉柜, key: open_drawer, sim_goal: 1, display_name: 拉开抽屉, aliases: [打开抽屉, 开抽屉, 把抽屉拉开], instruction: "Open the dresser drawer closest to the desk."}
+        - {group: 抽屉柜, key: close_drawer, sim_goal: 2, display_name: 关抽屉, aliases: [关上抽屉, 关闭抽屉, 把抽屉关上], instruction: "Close the dresser drawer closest to the desk."}
+
+# ============================================================
+# 大脑进程 vla_runtime（GR00T N1.7 + SONIC v1.1 隐变量接口）
+# ============================================================
+brain_runtime:
+  source: vla
+  planner: gr00t
+
+vla_runtime:
+  reference_type: latent/v1
+  camera:
+    endpoint: "tcp://127.0.0.1:5580"       # driver 的 ego_view 相机流；跨机时改成对端 IP
+    model_input: ego_view
+  state_endpoint: "tcp://127.0.0.1:5581"   # gr00t 规划器的状态地址；跨机时改成对端 IP
+  action_endpoint: "tcp://*:5582"
+  request_gap: 0.2
+  pair_tolerance: 0.05
+  state_timeout: 1.0
+  model:
+    backend: gr00t_n17
+    assets: policy/gr00t_n17/model.gguf
+    auxiliary: policy/gr00t_n17/mmproj.gguf
+    # Initialize the K3 backend before accepting commands. This prediction is never sent to control.
+    warmup: {width: *ego_width, height: *ego_height, instruction: "stand still"}
+  # 模型的状态分组；序号取 robot_base.joint_names 和 auxiliary_joints.names。
+  state:
+    - {name: left_leg, source: joint_pos, indices: [0, 1, 2, 3, 4, 5]}
+    - {name: right_leg, source: joint_pos, indices: [6, 7, 8, 9, 10, 11]}
+    - {name: waist, source: joint_pos, indices: [12, 13, 14]}
+    - {name: left_arm, source: joint_pos, indices: [15, 16, 17, 18, 19, 20, 21]}
+    - {name: right_arm, source: joint_pos, indices: [22, 23, 24, 25, 26, 27, 28]}
+    - {name: left_hand, source: aux_joint_pos, indices: [0, 1, 2, 3, 4, 5, 6]}
+    - {name: right_hand, source: aux_joint_pos, indices: [7, 8, 9, 10, 11, 12, 13]}
+    - {name: projected_gravity, source: projected_gravity}
+  action:
+    fps: 50
+    latent: {field: motion_token, space: sonic_v1_1, dim: 64}
+    auxiliary:
+      - {field: left_hand_joints, joints: [0, 1, 2, 3, 4, 5, 6]}
+      - {field: right_hand_joints, joints: [7, 8, 9, 10, 11, 12, 13]}
 
 # ============================================================
 # RL Policy 模块参数
@@ -616,7 +723,7 @@ rl_policy:
 
   onnx_infer:
     # Each entry retains its own observation/action contract and controller gains.
-    policy_names: [stand, walk_mjlab, walk_rlgym, dance_mode, sonic, supermimic_mode, hiking, watch_your_step, bfm_zero, parkour]
+    policy_names: [stand, walk_mjlab, walk_rlgym, dance_mode, sonic, supermimic_mode, hiking, watch_your_step, bfm_zero, parkour, sonic_v1_1]
     default_policy: stand
 
     policies:
@@ -1401,13 +1508,13 @@ rl_policy:
         target_position_lower: *joint_lower
         target_position_upper: *joint_upper
         target_limit_margin: 0.0
-        model_io:
+        model_io: &sonic_model_io
           inputs:
             - {name: obs_dict, source: observation}
           outputs:
             - {name: action, target: action}
         # ONNX action[i]（IsaacLab 顺序）-> URDF joint[action_joint_index[i]]。
-        action_joint_index: [0, 6, 12,
+        action_joint_index: &sonic_action_joint_index [0, 6, 12,
                              1, 7, 13,
                              2, 8, 14,
                              3, 9, 15, 22,
@@ -1415,7 +1522,7 @@ rl_policy:
                              5, 11, 17, 24,
                              18, 25, 19, 26,
                              20, 27, 21, 28]
-        action_scale: [0.350661, 0.350661, 0.547546,
+        action_scale: &sonic_action_scale [0.350661, 0.350661, 0.547546,
                        0.350661, 0.350661, 0.438577,
                        0.547546, 0.547546, 0.438577,
                        0.350661, 0.350661, 0.438577, 0.438577,
@@ -1425,7 +1532,7 @@ rl_policy:
                        0.074501, 0.074501, 0.074501, 0.074501]
         action_blend_ratio: 1.0
         infer_decimation: 1
-        rl_default_pos: [-0.312, 0.0, 0.0, 0.669, -0.363, 0.0,
+        rl_default_pos: &sonic_default_pos [-0.312, 0.0, 0.0, 0.669, -0.363, 0.0,
                          -0.312, 0.0, 0.0, 0.669, -0.363, 0.0,
                           0.0,   0.0, 0.0,
                           0.2,   0.2, 0.0, 0.6,  0.0, 0.0, 0.0,
@@ -1435,17 +1542,17 @@ rl_policy:
                            0.0, 0.0, 0.0,
                            0.2, 0.2, 0.0, 0.6, 0.0, 0.0, 0.0,
                            0.2, -0.2, 0.0, 0.6, 0.0, 0.0, 0.0]
-        kp: [99.098, 99.098, 40.179, 99.098, 28.501, 28.501,
+        kp: &sonic_kp [99.098, 99.098, 40.179, 99.098, 28.501, 28.501,
              99.098, 99.098, 40.179, 99.098, 28.501, 28.501,
              40.179, 28.501, 28.501,
              14.251, 14.251, 14.251, 14.251, 14.251, 16.778, 16.778,
              14.251, 14.251, 14.251, 14.251, 14.251, 16.778, 16.778]
-        kd: [6.309, 6.309, 2.558, 6.309, 1.814, 1.814,
+        kd: &sonic_kd [6.309, 6.309, 2.558, 6.309, 1.814, 1.814,
              6.309, 6.309, 2.558, 6.309, 1.814, 1.814,
              2.558, 1.814, 1.814,
              0.907, 0.907, 0.907, 0.907, 0.907, 1.068, 1.068,
              0.907, 0.907, 0.907, 0.907, 0.907, 1.068, 1.068]
-        observation:
+        observation: &sonic_observation
           segment_0_terms: [sonic_latent]
           segment_1_terms: [ang_vel, dof_pos, dof_vel, last_action, gravity]
           segment_1_mode: flat_history
@@ -1467,6 +1574,59 @@ rl_policy:
             runtime: *g1_cpu_runtime
           catalog: sonic_actions
           planners: [sonic_planner, bfm_stick]
+          reference_file: "policy/sonic/references/standing"
+          motion_fps: 50
+          future_frames: 10
+          future_step: 5
+        max_roll: 2.0
+        max_pitch: 2.0
+
+      # GEAR-SONIC v1.1（LocoManiLab 发布的 encoder / decoder，INT8 动态量化版）。
+      # decoder 的观测、动作和增益与 sonic 相同；encoder 输入按 v1_1 排布，隐变量与 sonic 不通用。
+      # gr00t 规划器运行时直接跟随它发布的隐变量段，灵巧手目标随隐变量段下发。
+      sonic_v1_1:
+        display_name: SONIC v1.1 运控
+        enabled_in: [sim]
+        # 待命时每步运行 encoder 和 decoder，K3 上又与 GR00T 共用内存带宽，用 CPU 4–7 共 4 个线程
+        # （调用线程在 CPU 7）。
+        runtime: &sonic_v1_1_runtime
+          provider: cpu
+          threads: 4
+          affinity: "4;5;6"
+          ort_spinning: false
+          worker_sched: *rl_infer_sched
+          worker_priority: *rl_infer_priority
+        switch_group: full_body
+        policy_switch: {transition_duration: 0.5}
+        command:
+          init: [0, 0, 0]
+          limits: {max_vx: 0, max_vy: 0, max_wz: 0}
+        model_path: "policy/sonic_v1_1/model_decoder_int8.onnx"
+        custom_array_dims: {sonic_latent: 64}
+        target_position_lower: *joint_lower
+        target_position_upper: *joint_upper
+        target_limit_margin: 0.0
+        model_io: *sonic_model_io
+        action_joint_index: *sonic_action_joint_index
+        action_scale: *sonic_action_scale
+        action_blend_ratio: 1.0
+        infer_decimation: 1
+        rl_default_pos: *sonic_default_pos
+        zero_target_pos: *sonic_default_pos
+        kp: *sonic_kp
+        kd: *sonic_kd
+        observation: *sonic_observation
+        policy_adapter:
+          type: sonic
+          encoder:
+            model_path: policy/sonic_v1_1/model_encoder_int8.onnx
+            observation_term: sonic_latent
+            latent_dim: 64
+            layout: v1_1
+            latent_space: sonic_v1_1
+            runtime: *sonic_v1_1_runtime
+          catalog: sonic_actions
+          planners: [sonic_planner, bfm_stick, gr00t]
           reference_file: "policy/sonic/references/standing"
           motion_fps: 50
           future_frames: 10
@@ -1824,6 +1984,7 @@ transport:
     control_port: 8801  # control → driver 发送控制命令
     hmi_port: 8802      # hmi → control 发送键盘命令
     status_port: 8803   # control → hmi 回传真实 FSM/策略/速度
+    feedback_port: 8804 # driver → hmi 反馈，含仿真场景条件
 
   shm:  # 共享内存通信专属参数（仅限单机多进程）
     prefix: "g1"        # 通道：state / control / hmi / status

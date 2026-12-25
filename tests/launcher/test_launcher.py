@@ -12,11 +12,14 @@ import pty
 import re
 import select
 import signal
-import socket
 import subprocess
+import sys
 import time
 
 import yaml
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "policies"))
+from test_runtime import isolate_endpoints  # noqa: E402
 
 
 def wait_for(predicate, message, timeout=20):
@@ -96,10 +99,8 @@ def run_case(sdk, machine, output, fail_hmi):
     config["simulation"]["mujoco"]["viewer"] = False
     config["transport"]["shm"]["prefix"] = f"g1_launch_{os.getpid()}_{int(fail_hmi)}"
     config["logging"]["directory"] = str(output / "logs")
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        port = probe.getsockname()[1]
-    config["operator_service"]["port"] = port
+    isolate_endpoints(config)
+    port = config["operator_service"]["port"]
     config_file = output / "sim.yaml"
     config_file.write_text(yaml.safe_dump(config, sort_keys=False))
     environment = dict(os.environ, SDK_ROOT=str(sdk), G1_CONFIG=str(config_file),
@@ -207,11 +208,15 @@ def run_case(sdk, machine, output, fail_hmi):
     print(f"PASS: {'failed HMI' if fail_hmi else 'Ctrl+C'} cleanup; no-tui, attach, duplicate, web")
 
 
-def check_seat_flags(sdk):
-    """Reject seat startup outside its dedicated simulation scene."""
+def check_scene_flags(sdk):
+    """Reject simulation scenes on hardware and mutually exclusive scene flags."""
     launcher = str(sdk / "output/staging/bin/run_g1.sh")
     for args, error in [(("--real", "--seat"), "仅用于仿真"),
                         (("--sim", "--stairs", "--seat"), "只能选择一个"),
+                        (("--real", "--locomanilab"), "仅用于仿真"),
+                        (("--sim", "--office", "--locomanilab"), "只能选择一个"),
+                        (("--real", "--office"), "仅用于仿真"),
+                        (("--sim", "--office", "--stairs"), "只能选择一个"),
                         (("--sim", "--seat", "--office"), "只能选择一个"),
                         (("--sim", "--seat", "--parkour"), "只能选择一个"),
                         (("--sim", "--parkour", "--seat"), "只能选择一个")]:
@@ -226,7 +231,7 @@ def main():
     """Run isolated launch and failure cases and retain evidence under output."""
     machine = Path(__file__).resolve().parents[2]
     sdk = machine.parents[2]
-    check_seat_flags(sdk)
+    check_scene_flags(sdk)
     output = sdk / "output" / datetime.now().strftime("g1_launcher_test_%Y%m%d_%H%M%S")
     output.mkdir(mode=0o700)
     for name, failed in (("interrupt", False), ("hmi_exit", True)):

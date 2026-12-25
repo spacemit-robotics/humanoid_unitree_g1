@@ -5,11 +5,13 @@
 set -euo pipefail
 
 usage() {
-    echo "Usage: run_g1.sh --sim [--stairs|--office|--parkour|--seat] [--no-tui] [--terminal-only] [--listen ADDRESS] [--public-url URL]"
+    echo "Usage: run_g1.sh --sim [--stairs|--office|--locomanilab|--dex3|--kitchen|--lml=TASK|--parkour|--seat] [--no-tui] [--terminal-only] [--listen ADDRESS] [--public-url URL]"
     echo "       run_g1.sh --real [--tui] [--listen ADDRESS] [--public-url URL]"
     echo "仿真默认启动 TUI；实机默认启动三个核心进程，网页和 App 共用 HMI。"
     echo "--seat 从 37 cm 航空箱平面开始，限 MuJoCo 仿真。"
     echo "--stairs 使用 16 cm 直梯；--office 使用办公室三跑楼梯。--parkour 使用跑酷综合场。场景不改变运控模型。"
+    echo "--locomanilab 进入连续开关抽屉场景，需安装 locomanilab 场景包。"
+    echo "--dex3 使用带 Dex3 灵巧手和头部相机的平地场景；--kitchen 打开冰箱场景。--lml=TASK 选择已下载的移动操作场景。"
 }
 
 LAUNCH_ARGS=("$@")
@@ -29,7 +31,7 @@ while (($#)); do
         --tui) TUI=yes ;;
         --no-tui) TUI=no ;;
         --terminal-only) HMI_ARGS+=("$1") ;;
-        --stairs|--office|--parkour|--seat)
+        --stairs|--office|--locomanilab|--dex3|--kitchen|--lml=*|--parkour|--seat)
             [[ "$MODE" == --sim ]] || { echo "场景选项仅用于仿真。" >&2; exit 1; }
             [[ ${#DRIVER_ARGS[@]} == 1 && "$SEAT" == no ]] || { echo "只能选择一个仿真场景。" >&2; exit 1; }
             if [[ "$1" == --seat ]]; then SEAT=yes; else DRIVER_ARGS+=("$1"); fi ;;
@@ -147,7 +149,7 @@ mapfile -t SETTINGS <<<"$SETTINGS"
 LOG_ROOT="${SETTINGS[0]}"
 CONNECTION="${SETTINGS[1]}"
 CONFIG="${SETTINGS[2]}"
-export G1_CONFIG="$CONFIG"
+export G1_CONFIG="$CONFIG" G1_CAMERA_MANAGED=yes
 LOG_TOOL="$BIN/humanoid_logs.py"
 if [[ ! -f "$LOG_TOOL" ]]; then
     echo "缺少日志工具，请先编译安装 humanoid_common。" >&2

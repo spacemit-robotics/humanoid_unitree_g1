@@ -44,18 +44,33 @@ def main():
         if not simulated and not source.get("real_rtsp"):
             continue
         name = "preview_" + source["policy"] if "sources" in preview else "preview"
+        if source.get("planner"):
+            name += "_" + source["planner"]
         media["authInternalUsers"][0]["permissions"].extend(
             {"action": action, "path": name} for action in ("read", "publish"))
         if simulated:
             reader = Path(os.environ["SDK_ROOT"]) / "output/staging/bin/sim_rgbd_frames.py"
-            endpoint = source.get("sim_preview") or cfg["simulation"]["mujoco"]["preview_endpoint"]
-            reader_args = ["/usr/bin/python3", "-u", str(reader), endpoint]
-            if "preview_input" in source:
-                reader_args = ["/usr/bin/python3", "-u", str(reader.with_name("g1_policy_preview.py")),
-                               str(args.config), endpoint, source["preview_input"]]
+            sim = cfg["simulation"]["mujoco"]
+            reader_args = ["/usr/bin/python3", "-u", str(reader)]
+            if "sim_camera" in source:
+                # Reuse the VLA publisher. MediaMTX starts this subscriber only while a page is watching.
+                camera = next(c for c in sim["cameras"] if c["name"] == source["sim_camera"])
+                width, height = int(camera["width"]), int(camera["height"])
+                pixel_format, fps = "rgb24", float(camera["fps"])
+                endpoint = camera["endpoint"].replace("tcp://*:", "tcp://127.0.0.1:").replace(
+                    "tcp://0.0.0.0:", "tcp://127.0.0.1:")
+                reader_args += [endpoint, "--rgb", camera["name"], str(width), str(height)]
+            else:
+                width, height, pixel_format, fps = 640, 180, "bgr24", 30
+                endpoint = source.get("sim_preview") or sim["preview_endpoint"]
+                if "preview_input" in source:
+                    reader_args = ["/usr/bin/python3", "-u", str(reader.with_name("g1_policy_preview.py")),
+                                   str(args.config), endpoint, source["preview_input"]]
+                else:
+                    reader_args.append(endpoint)
             command = (f"{shlex.join(reader_args)} | "
-                       "ffmpeg -hide_banner -loglevel error -f rawvideo -pixel_format bgr24 "
-                       "-video_size 640x180 -framerate 30 -i pipe:0 -an -c:v libx264 "
+                       f"ffmpeg -hide_banner -loglevel error -f rawvideo -pixel_format {pixel_format} "
+                       f"-video_size {width}x{height} -framerate {fps} -i pipe:0 -an -c:v libx264 "
                        "-preset ultrafast -tune zerolatency -pix_fmt yuv420p -threads 2 "
                        f"-b:v 1500k -g 15 -bf 0 -f rtsp -rtsp_transport tcp rtsp://{rtsp_address}/{name}")
             path = {"runOnDemand": "sh -c " + shlex.quote(command), "runOnDemandCloseAfter": "1s"}

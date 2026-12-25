@@ -76,7 +76,7 @@ class GamepadBindingsTest(unittest.TestCase):
     def test_catalog(self):
         catalog = self.config["rl_policy"]["onnx_infer"]
         mapped = {binding["value"] for binding in self.bindings if binding["operation"] == "policy"}
-        self.assertEqual(set(catalog["policy_names"]) - mapped, {"watch_your_step", "bfm_zero"})
+        self.assertEqual(set(catalog["policy_names"]) - mapped, {"watch_your_step", "bfm_zero", "sonic_v1_1"})
         self.assertEqual(catalog["policies"]["watch_your_step"]["enabled_in"], ["sim"])
         self.assertTrue(mapped.issubset(catalog["policy_names"]))
         self.assertEqual(set(catalog["policies"]["hiking"].get("enabled_in", ["sim", "real"])), {"sim", "real"})
@@ -114,8 +114,12 @@ class GamepadBindingsTest(unittest.TestCase):
         self.assertEqual(normal["model_path"], "policy/sonic/model_decoder_fp16.onnx")
         self.assertEqual(normal["policy_adapter"]["encoder"]["model_path"], "policy/sonic/model_encoder_routed.onnx")
         self.assertEqual(normal["policy_adapter"]["planners"], ["sonic_planner", "bfm_stick"])
+        # Only the regular G1 profile authorizes voice-triggered catalog actions.
+        self.assertEqual(normal["voice_action_policies"], ["supermimic_mode", "bfm_zero"])
+        self.assertTrue(normal["voice_actions"])
+        self.assertTrue(set(normal["voice_actions"]).issubset(self.config["sonic_actions"]["action_names"]))
         self.assertEqual(sonic, {
-            **normal,
+            **{key: value for key, value in normal.items() if key not in ("voice_actions", "voice_action_policies")},
             "model_path": "policy/sonic/model_decoder.onnx",
             "policy_adapter": {**normal["policy_adapter"], "planners": ["sonic_planner"]},
         })
@@ -162,7 +166,7 @@ class GamepadBindingsTest(unittest.TestCase):
     def test_motion_planners(self):
         catalog = self.config["rl_policy"]["onnx_infer"]
         planners = self.config["motion_planners"]
-        self.assertEqual(set(planners), {"bfm_stick", "sonic_planner"})
+        self.assertEqual(set(planners), {"bfm_stick", "sonic_planner", "gr00t"})
         for entry in (planners["bfm_stick"], catalog["policies"]["sonic"],
                       catalog["policies"]["supermimic_mode"], catalog["policies"]["bfm_zero"]):
             self.assertCountEqual(entry.get("enabled_in", ["sim", "real"]), ["sim", "real"])
@@ -175,8 +179,22 @@ class GamepadBindingsTest(unittest.TestCase):
         listed = {name: policy["policy_adapter"].get("planners", [])
                   for name, policy in catalog["policies"].items() if "policy_adapter" in policy}
         self.assertEqual({name: names for name, names in listed.items() if names}, {
+            "sonic_v1_1": ["sonic_planner", "bfm_stick", "gr00t"],
             "sonic": ["sonic_planner", "bfm_stick"], "supermimic_mode": ["bfm_stick"],
             "bfm_zero": ["bfm_stick"], "parkour": ["bfm_stick"], "instinct_walk": ["bfm_stick"]})
+        # Mobile manipulation is exposed separately from joystick planners.
+        self.assertEqual(self.config["brain_runtime"]["source"], "vla")
+        self.assertEqual(self.config["brain_runtime"]["planner"], "gr00t")
+        latent = self.config["vla_runtime"]["action"]["latent"]
+        encoder = catalog["policies"]["sonic_v1_1"]["policy_adapter"]["encoder"]
+        self.assertEqual(latent["space"], encoder["latent_space"])
+        self.assertEqual(latent["dim"], encoder["latent_dim"])
+        self.assertEqual(planners["gr00t"]["type"], "brain")
+        self.assertEqual(planners["gr00t"]["reference_type"], "latent/v1")
+        self.assertEqual(self.config["vla_runtime"]["reference_type"], planners["gr00t"]["reference_type"])
+        self.assertEqual(planners["gr00t"]["category"], "realtime")
+        self.assertEqual(planners["gr00t"]["enabled_in"], ["sim"])
+        self.assertEqual(catalog["policies"]["sonic_v1_1"]["enabled_in"], ["sim"])
         for name, policy in catalog["policies"].items():
             # A planner is registered once under motion_planners, not inside a policy.
             self.assertNotIn("planner", policy.get("policy_adapter", {}), name)
@@ -186,6 +204,42 @@ class GamepadBindingsTest(unittest.TestCase):
         bound = [(b["value"], b.get("policy", "")) for b in self.bindings if b["operation"] == "planner"]
         self.assertCountEqual(bound, [("bfm_stick", "sonic"), ("bfm_stick", "supermimic_mode"),
                                       ("bfm_stick", "bfm_zero"), ("sonic_planner", "sonic"), ("bfm_stick", "parkour")])
+
+    def test_mobile_manipulation(self):
+        policy = self.config["rl_policy"]["onnx_infer"]["policies"]["sonic_v1_1"]
+        self.assertEqual(policy["policy_adapter"]["catalog"], "sonic_actions")
+        planner = self.config["motion_planners"]["gr00t"]
+        self.assertTrue(planner["requires_auxiliary"])
+        self.assertTrue(planner["command"]["instruction_mode"])
+        presets = planner["command"]["presets"]
+        self.assertEqual([(p["key"], p["sim_goal"]) for p in presets], [("open_drawer", 1), ("close_drawer", 2)])
+        self.assertEqual([p["display_name"] for p in presets], ["拉开抽屉", "关抽屉"])
+        self.assertEqual({p["group"] for p in presets}, {"抽屉柜"})
+        self.assertIn("打开抽屉", presets[0]["aliases"])
+        self.assertIn("关上抽屉", presets[1]["aliases"])
+        self.assertTrue(all(p["instruction"].isascii() for p in presets))
+        # The simulation harness assigns temporary ports. Check the shipped configuration too.
+        sim = self.config["simulation"]["mujoco"]
+        perception = self.config["perception"]
+        brain = self.config["vla_runtime"]
+        camera = next(c for c in sim["cameras"] if c["name"] == brain["camera"]["model_input"])
+        self.assertIn("scene_office.xml", sim["scene_files"])
+        self.assertIn("scene_locomanilab.xml", sim["scene_files"])
+        preview = next(s for s in self.config["operator_service"]["camera_preview"]["sources"]
+                       if s.get("planner") == "gr00t")
+        self.assertEqual(preview["policy"], "sonic_v1_1")
+        self.assertEqual(preview["sim_camera"], camera["name"])
+        ports = set()
+        for source, target in [(camera["endpoint"], brain["camera"]["endpoint"]),
+                               (planner["state_endpoint"], brain["state_endpoint"]),
+                               (brain["action_endpoint"], planner["action_endpoint"])]:
+            self.assertEqual(source.replace("*", "127.0.0.1"), target)
+            ports.add(target)
+        self.assertEqual(len(ports), 3)
+        for key in ["foothold_grid", "pelvis_velocity"]:
+            self.assertNotIn(perception[key]["sim_endpoint"], ports)
+        for stream in sim["additional_depth_streams"]:
+            self.assertNotIn(stream["preview_endpoint"], ports)
 
     def test_locomode_commands_and_motion_actions(self):
         policies = self.config["rl_policy"]["onnx_infer"]["policies"]

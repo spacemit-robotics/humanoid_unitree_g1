@@ -37,3 +37,11 @@ __pycache__/
 /resources/arm_interactions/*.npz
 /resources/arm_interactions/manifest.json
 /resources/arm_interactions/**/*.yaml
+
+# Local exports and optional LocoManiLab scene packs.
+/resources/scenes/
+/resources/.locomanilab.*/
+/resources/xml/scene_lml_*.xml
+/resources/xml/scene_kitchen.xml
+/resources/xml/scene_office_manipulation.xml
+/resources/xml/scene_locomanilab.xml
