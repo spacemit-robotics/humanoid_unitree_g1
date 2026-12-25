@@ -1,4 +1,8 @@
-# G1 语音动作
+# G1 Omni Agent 集成
+
+[按地名导航](#按地名导航)提供独立的本机接口。下方语音启动器只处理已授权的交互动作，不会启动导航服务或下发导航目标。
+
+## 语音动作
 
 推荐用 `--listen` 启动。操作员仍可遥控，语音端只对话。要执行动作，先让 G1 在支持语音的 RL 策略下站稳、释放遥控权，再在网页、Android 操作台或本机授权。编译 G1 不会自动启用服务。
 
@@ -188,6 +192,80 @@ systemctl --user restart g1-agent-voice.service
 ```
 
 只需首次链接一次。未链接的现场继续按原服务启动。保护进程保留原声卡节点的引用，每 0.5 秒核对一次。节点消失或被替换时退出旧 VoiceKit，由用户服务每 5 秒重试。设备缺失或卡号不符时不启动 VoiceKit，避免切到其他声卡。检查 `journalctl --user -u g1-agent-voice.service`、录放音 PCM 状态和唤醒应答。撤销保护时移除上述链接，再重新加载并重启语音服务。
+
+## 按地名导航
+
+服务把地名转换为 `map` 下的 `NavigateToPose` 目标，不直接发布速度。默认地点在
+[`g1_nav_places.yaml`](g1_nav_places.yaml)。示例“会议室”是
+`x=5.40 m, y=-0.37 m, yaw=0 rad`。运行前请在当前地图上核对目标与通行空间。
+换地图时使用配套的 `places_file:=/绝对路径/places.yaml`，修改后重启服务。
+
+导航服务独立运行，源码和安装目录使用同一套命令。先按 [G1 ROS2 说明](../../../../ros2/humanoid/README_g1.md#rgbd-建图与-nav2-导航)
+启动定位和 Nav2。导航终端使用与 ROS 2 匹配的系统 Python，需要 `rclpy`、`action_msgs`、
+`nav2_msgs` 和 PyYAML。客户端仅依赖 Python 标准库，可以在 Agent 虚拟环境内运行。
+
+从 SDK 根目录进入本目录。仿真时在 launch 命令后加 `use_sim_time:=true`，服务启动不会发目标。
+
+```bash
+source output/staging/setup.bash
+cd application/native/humanoid_unitree_g1/integrations/omni_agent
+# 安装后也可从 SDK 根目录进入 output/staging/share/humanoid_unitree_g1/omni_agent
+ros2 launch "$PWD/g1_navigation_server.launch.py"
+```
+
+另一个终端用同一用户进入同一目录查询。`list_places` 返回可用地名，
+`get_navigation_health` 只检查 Nav2 Action 服务是否可达。定位和路径执行由 Nav2 处理。
+
+```bash
+python3 g1_navigation_client.py list_places
+python3 g1_navigation_client.py get_navigation_health
+```
+
+下列提交命令会向 Nav2 发送真实目标。先在仿真验证，独占 Nav2，避免 RViz 或其他客户端同时下发目标。
+
+```bash
+python3 g1_navigation_client.py navigate_to_place nav_001 会议室
+python3 g1_navigation_client.py get_navigation_status nav_001
+# 途中需要取消时执行，然后继续查询至终态
+python3 g1_navigation_client.py cancel_navigation nav_001
+```
+
+Agent 可以直接引入 [Python 标准库客户端](g1_navigation_client.py)。
+在本目录可直接导入，无需安装 ROS 2。每次请求使用一个本机
+Unix Stream 连接，收发各一行 UTF-8 JSON。路径默认是 `$XDG_RUNTIME_DIR/g1-navigation.sock`，
+未设置时用 `~/.ros/g1-navigation.sock`，权限 `0600`。也可以在 launch 设置 `socket_path`，
+客户端传相同的 `socket_path=` 或命令行子命令前加 `--socket-path`。
+
+```python
+from g1_navigation_client import request
+
+# 等价的请求为 {"op":"navigate_to_place","task_id":"nav_001","place":"会议室"}
+reply = request("navigate_to_place", task_id="nav_001", place="会议室")
+if reply["ok"]:
+    print(request("get_navigation_status", task_id="nav_001"))
+else:
+    print(reply["code"])
+```
+
+- 一次执行一个目标。新任务使用新 ID。进程内保留最近 64 个任务，同 ID 同地点重试返回原状态。
+  常见拒绝码有 `unknown_place`、`busy`、`task_id_reused` 和 `nav2_unavailable`。
+- `ok` 表示请求已处理。`accepted` 是本地受理，Nav2 接受后转为 `running`。收到反馈后有
+  `distance_remaining_m` 和 `recovery_count`。终态为 `succeeded`、`failed` 或 `canceled`。
+  状态、剩余距离和终态来自 Nav2，服务不订阅 TF，也不设任务超时。
+- 仅收到 `cancel_navigation` 且任务 ID 匹配时，服务才向 Nav2 请求取消。
+  `canceling` 期间拒绝新任务，等待 Nav2 终态。超过 2 秒仍未确认时返回
+  `cancel_unconfirmed: true`。若 Nav2 拒绝取消，状态回到 `running`，标记 `cancel_rejected`。
+- **断开客户端或退出服务不会取消 Nav2 目标。** 重启会丢失本地任务记录，无法再用原 ID 取消。
+  需要停止时先明确发送取消指令，确认 Nav2 终态及机器人停稳后再退出。
+- 这是导航后端，尚未实现 Omni Agent 的 `body/1` 运动授权、速度闸门和停稳确认。
+  Nav2 的终态不能直接作为整机 `halted` 依据。接入实机前需由 Runtime 统一管理速度出口，
+  在停止、失联或人工接管时关停导航输出、取消目标并核实。服务异常退出后先核实并清理原目标，确认原进程退出后再清理遗留的 socket。
+
+仅测试导航时，在已加载 ROS 2 的本目录运行以下命令。测试使用本机独立命名空间的模拟 Nav2，不发布 TF，无需启动机器人。
+
+```bash
+python3 -m unittest discover -s tests -p 'test_g1_navigation_server.py' -v
+```
 
 ## 离线测试
 

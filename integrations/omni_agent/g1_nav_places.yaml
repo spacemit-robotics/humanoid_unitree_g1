@@ -1,0 +1,3 @@
+# Coordinates in the active map. x/y in metres, yaw in radians.
+places:
+  会议室: {x: 5.40, y: -0.37, yaw: 0.0}
