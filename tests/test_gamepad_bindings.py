@@ -114,8 +114,12 @@ class GamepadBindingsTest(unittest.TestCase):
         self.assertEqual(normal["model_path"], "policy/sonic/model_decoder_fp16.onnx")
         self.assertEqual(normal["policy_adapter"]["encoder"]["model_path"], "policy/sonic/model_encoder_routed.onnx")
         self.assertEqual(normal["policy_adapter"]["planners"], ["sonic_planner", "bfm_stick"])
+        # Only the regular G1 profile authorizes voice-triggered catalog actions.
+        self.assertEqual(normal["voice_action_policies"], ["supermimic_mode", "bfm_zero"])
+        self.assertTrue(normal["voice_actions"])
+        self.assertTrue(set(normal["voice_actions"]).issubset(self.config["sonic_actions"]["action_names"]))
         self.assertEqual(sonic, {
-            **normal,
+            **{key: value for key, value in normal.items() if key not in ("voice_actions", "voice_action_policies")},
             "model_path": "policy/sonic/model_decoder.onnx",
             "policy_adapter": {**normal["policy_adapter"], "planners": ["sonic_planner"]},
         })
