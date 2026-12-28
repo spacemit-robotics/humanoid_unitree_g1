@@ -12,7 +12,7 @@
 `vla_runtime.action.latent` 将 `motion_token` 映射到 `sonic_v1_1` 空间，每行 64 维。
 进入移动操作后，即使还没发指令，大脑也会核对跟踪器声明的空间、维度和附属关节数。
 遇到不匹配时，先看规划器反馈和大脑日志中的期望值与实际值。
-更换大脑或跟踪器时，先核对双方的参考格式、时钟和目标语义。原有启动脚本和预设键保持不变。
+更换大脑或跟踪器时，先核对双方的参考格式、时钟和目标语义。
 
 以下命令在 SDK 根目录执行。
 
@@ -27,7 +27,7 @@
 `download_models_g1.sh` 不下载这两套权重。单独准备 SONIC v1.1。在线推理还需将
 [GR00T N1.7 G1 模型包](https://archive.spacemit.com/spacemit-ai/model_zoo/vla/GR00T-N1.7-LocoManiLab-G1-GGUF.tar.gz)
 解压到运行 `vla_runtime` 的机型目录下的 `policy/`，保留包内的 `gr00t_n17/` 目录。
-两个文件须来自同一包。旧版 `model/` 和 `auxiliary/` 目录不能直接使用。回放无需 GR00T 权重。
+两个文件须来自同一包。回放无需 GR00T 权重。
 
 K3 上按 `components/model_zoo/vla/README.md` 安装配套的 `mtmd-vla.h`、`libsmt-vla.a`、`libmtmd.so` 和引擎依赖，
 依次在 `components/model_zoo/vla`、`application/native/humanoid_common` 和机型目录执行 `mm`。
@@ -190,7 +190,7 @@ SONIC v1.1 待命时每步运行编码器和解码器，GR00T 接管后只运行
    两端的 `operator_service.instruction_asr_port` 保持一致。该端口没有 TLS，不要暴露到公网。
 4. 生成一次独立随机令牌（例如 `openssl rand -hex 32`），通过安全通道在两端各保存一份权限为 600 的
    `~/.config/g1/asr.key`。下面两条命令分别在 K3 和 PC 的 SDK 根目录执行，使用各自的跨机配置文件。
-   语音服务与 control、GR00T 分开启动。未给 HMI 设置令牌时，网页保留原来的按钮操作。
+   语音服务与 control、GR00T 分开启动。HMI 没有设置令牌时，网页只提供按钮操作。
 
 ```bash
 # K3，末尾两个参数可省略，示例为 USB PnP Sound Device 和默认模型目录

@@ -1,9 +1,14 @@
-# Hiking 感知运控
+# 感知运控
 
-修改 [g1.yaml](../config/g1.yaml) 对应配置，以下命令在 SDK 根目录执行。
+本页介绍 Hiking（仿真和实机）与[感知行走与跑酷](#感知行走与跑酷仅仿真)。配置位于 [g1.yaml](../config/g1.yaml)，命令在 SDK 根目录执行。
 
-Hiking 运行中，深度图超过 0.2 秒未更新会提示延迟，继续使用最近有效的深度和实时关节、IMU 反馈。超过 0.5 秒开始减速，1 秒内将速度降到零。
-从最后有效帧起满 3 秒才切回常规运控。短时恢复不切换策略；超时切走后需手动重选 Hiking。
+Hiking 运行中深度图中断时，机器人按中断时长处理：
+
+| 中断时长 | 行为 |
+| --- | --- |
+| 超过 0.2 秒 | 提示延迟，继续使用最近一帧深度 |
+| 超过 0.5 秒 | 开始减速，1 秒内停下 |
+| 满 3 秒 | 切回常规运控。相机恢复后需要手动重新选择 Hiking |
 
 ## 仿真
 
@@ -51,7 +56,7 @@ perception:
 
 ```bash
 source /opt/ros/humble/setup.bash
-python3 middleware/ros2/control/humanoid/scripts/g1/realsense_depth_zmq.py \
+python3 application/ros2/humanoid/scripts/g1/realsense_depth_zmq.py \
   --mode control --clock-endpoint tcp://192.168.60.153:5561
 ```
 
@@ -117,15 +122,29 @@ JSON 头的主要字段：
 映射默认最多保留 2 s，误差预算上限为 20 ms；缺失、过期或不满足限制时停止发布控制深度。
 首次进入 Hiking 需要有效且完整的深度历史；运行中断流时按本页开头的规则处理。
 
-## 感知行走与跑酷 LoCoFT v2（14750，G1 仿真）
+## 感知行走与跑酷（仅仿真）
 
-从本工作树运行 `bash application/native/humanoid_unitree_g1/scripts/run_bfm_stick_sim.sh --parkour`。网页与手柄均可操作，一次由其中一个接管。手柄点按 CAPTURE 接管，依次长按 START、LB、RB，等回零完成后长按 LB+RB 进入 RL。长按 LT+方向键右 1 秒切换到感知行走与跑酷。先将摇杆回中，再推杆。
+### 启动
 
-选中“感知行走与跑酷运控 14750”后自动启动[通用步态摇杆](gamepad.md#通用步态摇杆)，与 SONIC、SuperMimic 共用 45 条参考和 12 条周期步态。左杆平移，右杆左右转向，可以组合输入。点按 Y 切换慢速和快速。网页接管后也可以用 W/A/S/D 配合 J/L。松杆后要留出制动距离，尤其是后退时。
+在 SDK 根目录运行：
 
-跑酷场景沿用默认地面和视角。出生点对准翻越起点，橙色台面前沿距机器人约 1 米。测试翻越时可以留在原地，停稳后停止规划器，再点“翻越”。走开后可回到白色箭头两侧，面向箭头所指方向。跳坐和跪撑上台的参考起点略有不同，策略不会自动对位。前滚请先转向空地。MuJoCo 窗口中按住 Shift 和鼠标右键拖动可沿地面平移视角。
+```bash
+bash application/native/humanoid_unitree_g1/scripts/run_bfm_stick_sim.sh --parkour
+```
 
-网页点“停止规划器”后选择动作。手柄单独长按 RT 1 秒停止规划器，松开后长按下表组合 1 秒。动作完成并恢复站姿后回到行走。若仅停止了规划器，可长按 LT+方向键上重新启用。
+网页和手柄都能操作，同一时间只能由其中一个接管。用手柄操作时：
+
+1. 摇杆回中，点按截图键接管。
+2. 依次长按 START（阻尼）、LB（复位）、RB（准备），等回零完成后长按 LB+RB 进入 RL。
+3. 长按 LT+方向键右 1 秒，切到“感知行走与跑酷运控 14750”。[通用步态摇杆](gamepad.md#通用步态摇杆)会自动启动。
+
+左杆平移，右杆左右转向，可以组合输入，点按 Y 切换慢速和快速。网页接管后也可以用 W/A/S/D 配合 J/L。松杆后机器人需要一段制动距离，后退时尤其明显，请留出空间。
+
+### 点播动作
+
+1. 走到动作的起点。出生点已对准翻越的起点，橙色台面前沿距机器人约 1 米。走开后可回到白色箭头两侧，面向箭头方向。
+2. 停稳后停止规划器：网页点“停止规划器”，手柄单独长按 RT 1 秒。
+3. 在网页选择动作，或长按下表的手柄组合 1 秒。动作完成并恢复站姿后自动回到行走。
 
 | 动作 | 手柄 | 场地 |
 | --- | --- | --- |
@@ -134,10 +153,18 @@ JSON 头的主要字段：
 | 跳坐 | RT+B | 台面 |
 | 翻越 | RT+X | 台面 |
 
-训练权重为 LoCoFT v2 的 `model_14750.pt`，SDK 读 `policy/instinctmj/sdk_actor_14750.onnx`。实时行走和四个动作共用同一份权重，输入包括参考、深度图和机器人状态。行走时由适配器把规划器的骨盆轨迹转换为躯干参考。原始场地编号用于[跑酷场景回归](../tests/policies/README.md#跑酷场景回归)。同一次仿真中，长按 LT+R3 选择 Hiking，长按 LT+方向键右选择跑酷。网页第一视角随当前接管的策略切换。Hiking 用 rgbd_camera，跑酷用躯干上的 `instinct_camera`，垂直视场 58°，采集 48×27、50 Hz 的光轴深度。SDK 的 `perception_input` 对单帧按 2 米截断并归一化，四边各裁 2 像素，再双线性缩放为 32×18，送入 14750。
+策略不会自动对准台面。跳坐和跪撑上台的起点与翻越略有不同，站位没有对准时可能摔倒或触发姿态保护。跪撑上台目前不稳定，对准起点后仍可能触发俯仰保护。前滚前先转向空地。停止规划器后不想点播动作时，长按 LT+方向键上重新启用摇杆。
 
-仅仿真的 `instinct_walk` 和 `instinct_tracker` 沿用训练时的 PD 目标，不再把目标位置截到实体关节活动范围内。MuJoCo 关节、执行器约束和姿态保护仍生效。这两个策略禁止用于实机。
+在 MuJoCo 窗口中按住 Shift 和鼠标右键拖动可以平移视角。同一次仿真中，长按 LT+R3 可切到 Hiking，长按 LT+方向键右切回跑酷。
 
-相机尺寸和裁剪取自 [InstinctMJ 训练配置](https://github.com/project-instinct/InstinctMJ/blob/03563ee02665f327425106372264070315673748/src/instinct_mj/tasks/shadowing/perceptive/perceptive_env_cfg.py#L238-L276)。
+### 模型与相机
 
-进入 RL 并选中跑酷后，在网页“运控”页可看到第一视角。左半幅是同一相机的彩色画面，右半幅是经过上述处理的深度伪彩放大图。预览用 Hiking 已有的 MediaMTX/WebRTC 通道，关掉网页也可以继续摇杆控制。
+行走和四个动作共用 `policy/instinctmj/sdk_actor_14750.onnx`（LoCoFT v2），输入包括参考动作、深度图和机器人状态。`instinct_walk` 和 `instinct_tracker` 不把关节目标限制在实体关节的活动范围内，只能用于仿真，禁止用于实机。
+
+跑酷使用躯干上的 `instinct_camera`，垂直视场 58°，以 50 Hz 采集 48×27 的光轴深度。`perception_input` 把深度截断到 2 米并归一化，四边各裁 2 像素，再缩放为 32×18 送入模型。相机尺寸和裁剪方式与 [InstinctMJ 训练配置](https://github.com/project-instinct/InstinctMJ/blob/03563ee02665f327425106372264070315673748/src/instinct_mj/tasks/shadowing/perceptive/perceptive_env_cfg.py#L238-L276)一致。
+
+各动作的完整测试场地见[跑酷场景回归](../tests/policies/README.md#跑酷场景回归)。
+
+### 第一视角
+
+进入 RL 并选中跑酷后，网页“运控”页会显示第一视角，左侧为彩色画面，右侧为送入模型的深度图。切换到 Hiking 时画面随之切换。关掉网页不影响手柄操作。

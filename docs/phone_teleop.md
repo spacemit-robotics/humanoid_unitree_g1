@@ -75,10 +75,10 @@ Web 与 Android App 共用 `humanoid_common` 的方向按键网页。接管并�
 
 先从模式列表选择“舞蹈运控”，机器人保持站立；再从动作列表点击具体舞蹈。
 动作结束或取消后仍停留在舞蹈运控、等待下次触发。SONIC 运控从动作列表触发
-平稳站立、慢走、行走转身、玛卡莲娜舞。慢走包含起步、向前四步与停稳，进入模式时保持站立，
-SONIC 运控的规划器面板列出“SONIC 规划行走”：点“启动”后显示加载、预热进度，进入运行后
-方向键或双摇杆的速度交给规划器，面板显示单次规划耗时和每秒规划次数；点“停止”后收步
-回到待命。规划器运行期间动作列表不可用。ProtoMotions 暂不显示。
+平稳站立、慢走、行走转身、玛卡莲娜舞等动作，慢走会向前四步后停稳。
+要用摇杆行走，在规划器面板选“SONIC 规划行走”并点“启动”，等加载和预热完成后，
+方向键或双摇杆即可控制行走，面板显示规划耗时和每秒规划次数；点“停止”后收步
+回到待命。规划器运行期间动作列表不可用。
 舞蹈运控只在仿真后端列出，实机的模式列表中没有该项。
 SuperMimic 运控进入后保持待命，从动作列表触发走路、鼓掌、指向、闪身步或浪子踢球。
 点击取消后收回待命，界面显示退出阶段，完成后可触发下一动作。
@@ -96,7 +96,7 @@ SONIC、SuperMimic 和 BFM-Zero 均可从规划器面板启动[通用步态摇�
 | 常规运控（LocoMode） | 单档 0.7 m/s | — | 0.4 m/s | 0.4 m/s | 1.57 rad/s |
 | 常规运控（RL Gym） | 0.6 m/s | 0.8 m/s | 0.6 m/s | 0.5 m/s | 1.57 rad/s |
 | 常规运控（MJLab） | 0.6 m/s | 1.0 m/s | 0.5 m/s | 0.5 m/s | 1.0 rad/s |
-| SONIC 规划行走 | 0.6 m/s | 0.8 m/s | 0.3 m/s | 0.3 m/s | 0.5 rad/s |
+| SONIC 规划行走 | 0.6 m/s | 0.8 m/s | 0.3 m/s | 0.3 m/s | 2.0 rad/s |
 
 常规运控的配置依据为 [LocoMode cmd_range](https://github.com/ccrpRepo/RoboMimic_Deploy/blob/master/policy/loco_mode/config/LocoMode.yaml)、
 [RL Gym max_cmd](https://github.com/unitreerobotics/unitree_rl_gym/blob/main/deploy/deploy_real/configs/g1.yaml) 和

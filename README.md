@@ -9,10 +9,10 @@ Unitree G1 人形机器人应用包，29 自由度（腿 12 + 腰 3 + 臂 14）�
 支持：
 
 - FSM 完整控制流程（driver + control + hmi 三进程），支持仿真与真实硬件。
-- sim2sim 跨机推理（PC 仿真 + K3 板卡 RL 推理），支持 SHM 与 UDP 通信。
+- sim2sim 跨机推理（PC 仿真 + K3 板卡 RL 推理），通信支持 SHM、UDP 和 DDS。
 - 单机一键启动、开机服务，以及 TUI、网页和手柄遥控。
 - 通过 YAML 配置运控模式、模式内动作和运行中的策略交接。
-- 可选的 [Omni Agent 语音动作](integrations/omni_agent/README.md) 支持常驻对话、网页或本机授权，以及人工接管。与导航速度桥共用操作服务的控制权。新站点默认用本机 Qwen3-ASR 0.6B，可选择 DeepSeek 慢脑。手机管理端可查看最近的识别、意图、应答和动作进度。快脑支持 25 个直达动作。另有 5 支舞蹈需要接入慢脑并逐次确认。点播时按需切换到 SONIC、SuperMimic 或 BFM-Zero，动作正常结束并站稳后保留执行策略，释放本次控制权。默认不启动。
+- 可选的 [Omni Agent 语音动作](integrations/omni_agent/README.md)：唤醒后对话，授权后用口令点播挥手、握手、鼓掌等动作，随时可以人工接管。默认不启动。
 
 | 显示名称 | 策略键 | 执行方式 |
 | --- | --- | --- |
@@ -26,38 +26,54 @@ Unitree G1 人形机器人应用包，29 自由度（腿 12 + 腰 3 + 臂 14）�
 | 地形运控（Watch Your Step） | `watch_your_step` | 仅仿真；使用局部高程图和骨盆线速度，MuJoCo 窗口显示地形与模型预测的两个落脚采样区 |
 | SuperMimic 运控 | `supermimic_mode` | 播放参考动作，或启动“通用步态摇杆” |
 | [BFM-Zero 运控](docs/bfm_zero_sim.md) | `bfm_zero` | 支持通用步态摇杆，实机 11 项，仿真另有侧向移动、转身及 5 项保持动作 |
-| 感知跑酷运控 | `parkour` | 仅仿真。`--parkour` 在默认场景加一个台面，出生点和脚下箭头对准翻越起点。LoCoFT v2（14750）自动启用通用步态摇杆，停稳后可点播四项动作，见[操作说明](docs/perceptive_control.md) |
+| 感知行走与跑酷运控 | `parkour` | 仅仿真。`--parkour` 在默认场景加一个台面，出生点和脚下箭头对准翻越起点。进入后自动启用通用步态摇杆，停稳后可点播四项动作，见[操作说明](docs/perceptive_control.md#感知行走与跑酷仅仿真) |
 
 ## 网页选择启动方式
 
-在已编译的 SDK 根目录执行
+机器人可以悬挂启动，也可以坐在凳子上启动，默认悬挂启动。先在已编译的 SDK 根目录启动仿真，实机改用 `run_g1.sh --real`：
 
 ```bash
 source build/envsetup.sh
 run_g1.sh --sim --no-tui
 ```
 
-打开[本机控制页](http://127.0.0.1:8766/)，接管控制。在「运行状态」中选择启动方式。只有掉电、无故障时可切换。仿真切换会重新加载场景，网页自动重连后需重新接管，机器人保持掉电。
+打开[本机控制页](http://127.0.0.1:8766/)并接管控制，实机的网页入口见[手机遥控](docs/phone_teleop.md)。在「运行状态」中选择启动方式。只有掉电且无故障时才能切换，切换本身不会使能电机。仿真切换时会重新加载场景，网页自动重连后需要重新接管。以 `--stairs`、`--office` 或 `--parkour` 启动时，网页不提供启动方式切换。
 
 | 启动方式 | 操作顺序 |
 | --- | --- |
 | 悬挂启动（默认） | 阻尼 → 复位 → 准备 → 策略控制 |
 | 坐姿启动 | 阻尼 → 坐姿复位 → 等待坐姿保持 → 起身 → 站稳后进入策略控制或坐回凳子 |
 
-- 两种启动方式下，阻尼模式都按 `behavior_manager.damp_kd` 对 29 个关节施加速度阻尼，方便手动调整。此时位置增益为零，不能保持坐姿。掉电时电机失能，这组参数不生效。
-- 掉电后选「坐姿启动」，确认凳子支撑可靠，扶稳上身，点「阻尼」后再调整坐姿。从掉电直接进入的手动调整阶段，骨盆后倾上限为 1.0 rad（约 57°），前倾和侧倾仍为 0.7 rad。超过保护范围时不能进入阻尼。中断已上电动作切回阻尼仍用常规保护。
-- 扶稳骨盆、双脚落地、屈膝停稳后点「坐姿复位」。此时横滚和俯仰绝对值分别须小于 0.42 和 0.67 rad（约 24° 和 38°），双膝屈曲均大于 1 rad，髋角随实际后倾量最多多打开 0.20 rad（约 11.5°）。控制器从当前位置缓慢复位，达到原坐稳标准后才可点「起身」。调整姿态不会自动上电、复位或起身。
-- `run_g1.sh --sim --seat --no-tui` 直接打开 37 cm 航空箱场景。箱体简化为固定平面，无挡块。仿真开始时用躯干约束模拟人工扶正，坐姿复位约 4 秒后松开。起身和返座全程无辅助。当前使用[固定轨迹及 PD 参数](config/seat.yaml)。起身交接时间为 0.08 秒，悬挂启动仍为 0.5 秒。两者都进入常规运控（LocoMode），不需要 BFM-Zero。
-- 返座时切回常规运控，松开摇杆并站稳 0.4 秒。人工确认凳子位置、朝向及双脚位置合适后点「坐回凳子」。控制器不检测凳子或座面承重。走动后可能坐空。仿真中只有航空箱场景提供返座。
-- 悬挂启动后返座，若在坐稳前切阻尼、掉电或触发保护，会恢复悬挂启动方式。已选坐姿启动时，中断后仍保留坐姿方式。
-- 显示「坐姿保持」后，等常规运控就绪再点「起身」，或手动点「掉电」卸力。掉电后可能滑落。仿真不会自动重新扶正，掉电后在 MuJoCo 窗口按 Backspace 重置到扶正坐姿，再按需到网页确认故障。以 `--stairs`、`--office` 或 `--parkour` 启动时，网页不提供启动方式切换。
-- [配置](config/g1.yaml)已在仿真和实机开放坐姿启动。实机使用同版 driver、control 和 HMI 执行 `run_g1.sh --real`，默认悬挂启动。掉电时可在网页选择坐姿，切换本身不使能电机。实机没有仿真的躯干支撑，37 cm 起坐轨迹尚未通过实机验收。
+### 坐姿启动
+
+准备一张 37 cm 高、座面平整、放稳不会滑动的凳子。阻尼模式只提供阻力，不能保持坐姿，从上电到显示「坐姿保持」之前都要有人扶稳机器人上身。
+
+1. 机器人坐到凳子上，保持掉电，在网页选择「坐姿启动」。
+2. 扶稳上身，点「阻尼」，再用手调整坐姿。骨盆后倾不能超过约 57°，前倾和侧倾不能超过约 40°，否则无法进入阻尼。起身中途切回阻尼时，后倾上限也是约 40°。
+3. 双脚落地，髋部弯曲超过 46°、双膝弯曲超过 57°，侧倾小于 24°、前后倾小于 38°，停稳后点「坐姿复位」。骨盆后倾时，髋部的要求随后倾角放宽，最多放宽约 11°。机器人会缓慢移动到标准坐姿。
+4. 显示「坐姿保持」且常规运控就绪后，点「起身」。站稳后进入常规运控（LocoMode）。
+
+每一步都需要手动点击，调整姿态不会触发上电、复位或起身。
+
+### 坐回凳子
+
+1. 切回常规运控，松开摇杆，让机器人站稳。
+2. 确认凳子就在机器人身后，位置、朝向和双脚位置都合适，再点「坐回凳子」。
+3. 显示「坐姿保持」后可以再次起身，也可以扶稳上身后点「掉电」。
+
+控制器不检测凳子，机器人走动后直接返座可能坐空。掉电后机器人不再出力，可能从凳子上滑落。返座途中切到阻尼、掉电或触发保护时动作会中断，启动方式回到原来的选择，请先扶稳机器人再重新操作。
+
+### 坐姿仿真
+
+`run_g1.sh --sim --seat --no-tui` 直接打开带 37 cm 座位的场景，操作步骤与实机相同。仿真会替你扶住上身，坐姿复位开始约 4 秒后松开。掉电后不会自动扶正，需要在 MuJoCo 窗口按 Backspace 重置场景，再到网页确认故障。仿真中只有这个场景提供「坐回凳子」。
+
+起坐轨迹和增益位于 [config/seat.yaml](config/seat.yaml)，按 37 cm 座高配置，不适用于其他高度。跨机部署时，driver、control 和 HMI 须使用同一版本。
 
 ## Hiking 感知仿真
 
-当前 `g1.yaml` 默认连接大脑实机深度。仿真 Hiking 先按
-[感知运控说明](docs/perceptive_control.md) 将深度发布和时钟切回仿真配置，
-完成 SDK 编译后，在 `spacemit_robot` 目录启动：
+`g1.yaml` 默认接收实机相机的深度。在仿真中使用 Hiking 前，先按
+[感知运控说明](docs/perceptive_control.md) 改为仿真的深度和时钟配置，
+编译后在 SDK 根目录启动：
 
 ```bash
 # 使用统一下载入口准备模型（包含 Hiking encoder 和 actor）
@@ -67,9 +83,9 @@ bash application/native/humanoid_unitree_g1/scripts/download_models_g1.sh
 output/staging/bin/run_g1.sh --sim --stairs
 ```
 
-启动保持 `POWER_OFF`，默认策略由 `g1.yaml` 决定（当前为 `stand`）。
+启动保持 `POWER_OFF`，默认策略为 `stand`，可在 `g1.yaml` 中修改。
 在终端进入 `DAMP`，选择“感知运控（Hiking）”或其他模型，再依次 `HOME → ZERO → RL`。
-已处于 RL 时，可直接选择 Hiking；当前模型会收零速度，待感知就绪后平滑交接。
+已处于 RL 时可直接选择 Hiking，机器人会先停下，待感知就绪后平滑切换。
 Hiking 建议前进速度 `0.5 m/s`。仅关闭 TUI 加 `--no-tui`；无窗口将 `simulation.mujoco.viewer` 设为 `false`。
 PC 额外安装 `libzmq3-dev libegl1-mesa-dev`。
 相机位姿、协议、验证命令及实机桥接边界见 [感知运控说明](docs/perceptive_control.md)。
@@ -121,9 +137,9 @@ sudo apt install -y libeigen3-dev libyaml-cpp-dev spacemit-tcm pkg-config python
 仿真和实机的[通用步态摇杆](docs/gamepad.md#通用步态摇杆)共用 `policy/bfm_stick/gaits.npz` 和 `policy/bfm_stick/mocap_cycles.npz`。请将两份文件放在运行控制进程的设备上。
 实机驱动没有提供骨盆高度时，`bfm_stick` 使用待命参考高度 `stand_height`（0.757 米）。
 
-从旧版升级时，请在运行控制进程的设备上用新版 `scripts/download_models_g1.sh` 补齐 SONIC 资源。
-SONIC 独立动作位于 `policy/sonic/references/<动作 ID>/`，其中 `walk` 来自 A428，`macarena` 来自 A545。
-SONIC 规划器在 K3 上使用支持显式算子的 SpaceMIT EP。请将配套的 `planner.onnx` 和 `planner.data` 放在 `policy/sonic/planner/`。
+升级 SDK 后，请在运行控制进程的设备上重新执行 `scripts/download_models_g1.sh`，补齐 SONIC 资源。
+SONIC 的独立动作位于 `policy/sonic/references/<动作 ID>/`。
+SONIC 规划器在 K3 上由 SpaceMIT EP 推理，配套的 `planner.onnx` 和 `planner.data` 放在 `policy/sonic/planner/`。
 `g1.yaml` 和 `g1_rgbd.yaml` 的 SONIC 共用 FP32 编码器 `model_encoder_routed.onnx`。
 默认配置 `g1.yaml` 使用 K3 FP16 解码器 `model_decoder_fp16.onnx`，需要 ORT 提供 `libonnxruntime_spacemit_cpu_ops.so`。
 在 PC 上运行 SONIC 时，将该策略的 `model_path` 指向同目录的 `model_decoder.onnx`。RGBD 联合仿真配置 `g1_rgbd.yaml` 已使用这个 FP32 解码器。
@@ -240,7 +256,7 @@ run_g1.sh --real --tui
 | 现象 | 处理 |
 | --- | --- |
 | ONNX 模型或参考动作不存在 | 运行 `download_models_g1.sh`，按 YAML 检查所选模式的运行资产是否完整 |
-| 进程启动后通信无数据 | 检查两端通信方式、地址和端口是否匹配；跨机使用 UDP，并检查网络及防火墙 |
+| 进程启动后通信无数据 | 检查两端通信方式、地址和端口是否匹配；跨机使用 UDP 或 DDS，并检查网络及防火墙 |
 | 实机反馈未就绪 | 按 [硬件接入](docs/hardware.md) 核对设备路径、总线归属、IMU 和标定数据，保持 POWER_OFF 排查 |
 | RL 控制不稳定 / 立即摔倒 | 在可靠支撑下检查关节顺序、零位、IMU 方向，以及模型配套的观测、动作尺度和增益 |
 | 选择舞蹈运控后没有跳舞 | 该模式先站立待命，需在动作列表中触发具体动作 |
