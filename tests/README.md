@@ -43,8 +43,9 @@ ctest --test-dir output/build/g1_tests -R '^g1_seat_startup$' --output-on-failur
 耦合测试需要 `resources/kinematics/` 下配套 CSV；策略测试需要 `policy/` 下模型。
 腰部测试同时加载 `g1_waist_triangles.csv`，独立计算三角平面及命令字段。
 `tests/data/` 是确定性数值回归夹具，不是运行配置或机器标定参数。
-`test_policy_target_limits.py` 检查 SONIC 推理线程避开中断核，以及每个 RL 策略和 HOME 都按 `g1_hardware.yaml` 的
+`test_policy_target_limits.py` 检查 SONIC 推理线程避开中断核，以及 HOME 和 RL 策略按 `g1_hardware.yaml` 的
 `position_limit` 限制关节目标。新增策略时须配置这项限制，否则实机上 whole_body 会拒绝执行超限指令。
+只用于仿真的 `instinct_walk` 和 `instinct_tracker` 例外，不要给它们加限制，否则测试不通过，仿真动作也会改变。
 
 ```bash
 python3 -B application/native/humanoid_unitree_g1/tests/test_gamepad_bindings.py

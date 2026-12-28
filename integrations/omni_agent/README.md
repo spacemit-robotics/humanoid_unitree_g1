@@ -173,7 +173,7 @@ python g1_site.py init
 
 安装设备版 VoiceKit 和 SDK 的 `spacemit-asr-qwen3`，两个可执行文件放在同一目录。编译 G1 目标时会一并编译 ASR 包。导航板的 `llama.cpp-tools-spacemit` 须支持 GGUF 混合精度，请使用 `0.2.5+20261202` 或 `0.2.6+20261215`，详见 [ASR 说明](https://github.com/spacemit-com/model-zoo-asr/blob/main/README.md)。模型约占 680 MiB，下载时还需要预留解包空间。识别服务只监听 `127.0.0.1:8063`，默认使用 Linux CPU 12、13。服务不可用时不会自动改用其他模型。
 
-仅需快脑时跳过以下慢脑配置。需要云端对话时，在站点执行 `python g1_site.py init --deepseek`，也可与 `--qwen3` 一起使用。工具将 [DeepSeek 模板](deepseek.toml) 追加到草稿，不覆盖其他慢脑。模型为 `deepseek-flash`，上下文 32768，关闭视觉和思考。语音在导航板转写，转写文字、对话历史和工具信息会发送到 DeepSeek。
+仅需快脑时跳过以下慢脑配置。需要云端对话时，在站点执行 `python g1_site.py init --deepseek`，也可与 `--qwen3` 一起使用。工具将 [DeepSeek 模板](deepseek.toml) 追加到草稿，不覆盖其他慢脑。模型为 `deepseek-flash`，上下文 32768，关闭视觉和思考。语音在导航板转写，快脑能匹配的口令在本机处理。只有交给慢脑的文字，以及相关的对话历史和工具信息，会发送到 DeepSeek。
 
 在站点目录中单独创建当前用户拥有的 `secrets.env`（普通文件，权限 0600），格式为一行 `LLM_API_KEY=实际密钥`。使用私密配置工具填写，不把密钥写进命令行、模型模板或发布目录。配置检查只确认密钥存在，不调用云端。运行时启动器只向 Planner 子进程传递模型密钥。
 
