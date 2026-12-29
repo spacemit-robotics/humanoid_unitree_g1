@@ -14,6 +14,14 @@ KEYS = {"connection", "database", "places", "voice_socket", "stop_source", "doma
 BRIDGE = "cmd_vel_bridge"
 
 
+def private_site(site):
+    site = Path(site)
+    if (not site.is_dir() or site.is_symlink() or site.stat().st_uid != os.getuid()
+            or site.stat().st_mode & 0o077):
+        raise ValueError(f"请先执行 g1-agent setup。站点目录 {site} 须只有当前用户能访问")
+    return site
+
+
 def _path(value, name):
     if not isinstance(value, str) or not value.strip() or "\0" in value:
         raise ValueError(f"nav.toml 的 {name} 须为绝对路径")

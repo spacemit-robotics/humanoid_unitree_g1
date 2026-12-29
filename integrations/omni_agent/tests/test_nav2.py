@@ -3,6 +3,7 @@
 """Run only in an isolated ROS_DOMAIN_ID with no real hardware or other navigation nodes."""
 
 import asyncio
+import contextlib
 from dataclasses import replace
 from importlib.util import find_spec
 import math
@@ -16,11 +17,17 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import MagicMock, patch
 
+from g1_runtime import nav_ready, place_ros
 from g1_runtime.localization import MAP_ASK_TIMEOUT, Localization, localized_pose, map_identity
 from g1_runtime.nav2 import Nav2
 from g1_runtime.navigation import NavigationBody, Settings, Snapshot
 from g1_runtime.place_ros import Sensor
 from navigation_fixture import NavigationHmi
+
+
+ROS = unittest.skipUnless(
+    find_spec("rclpy") and find_spec("nav2_msgs") and os.environ.get("G1_NAV2_TESTS") == "1",
+    "requires an isolated ROS 2 environment and G1_NAV2_TESTS=1")
 
 
 def pose_at(x, y):
@@ -681,8 +688,78 @@ class MapCheck(unittest.TestCase):
         self.assertAlmostEqual(yaw, -math.pi / 2)
 
 
-@unittest.skipUnless(find_spec("rclpy") and find_spec("nav2_msgs") and os.environ.get("G1_NAV2_TESTS") == "1",
-                     "requires an isolated ROS 2 environment and G1_NAV2_TESTS=1")
+@ROS
+class Tools(unittest.TestCase):
+    def test_readiness_and_place_measurement(self):
+        import rclpy
+        from geometry_msgs.msg import PoseWithCovarianceStamped, TransformStamped, Twist
+        from nav2_msgs.action import NavigateToPose
+        from nav_msgs.msg import Odometry
+        from rclpy.action import ActionServer
+        from rclpy.executors import SingleThreadedExecutor
+        from sensor_msgs.msg import Image
+        from tf2_msgs.msg import TFMessage
+
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        path = Path(folder.name) / "map.db"
+        with contextlib.closing(sqlite3.connect(path)) as db:
+            db.execute("CREATE TABLE Node(id,stamp,time_enter)")
+            db.execute("INSERT INTO Node VALUES (1,2.0,'sim')")
+            db.commit()
+        context = rclpy.Context()
+        rclpy.init(context=context)
+        self.addCleanup(context.try_shutdown)
+        node = rclpy.create_node("rtabmap", context=context)
+        node.declare_parameter("Mem/IncrementalMemory", False)
+        node.declare_parameter("database_path", str(path))
+        smoother = rclpy.create_node("velocity_smoother", context=context)
+        smoother.create_publisher(Twist, "/cmd_vel", 1)
+        node.create_publisher(Image, "/camera/color/image_raw", 1)
+        ActionServer(node, NavigateToPose, "/navigate_to_pose", lambda goal: NavigateToPose.Result())
+        odometry = node.create_publisher(Odometry, "/odom", 10)
+        transforms = node.create_publisher(TFMessage, "/tf", 10)
+        fixes = node.create_publisher(PoseWithCovarianceStamped, "/localization_pose", 10)
+        ahead = 0.  # seconds, or None to stay silent
+
+        def publish():
+            if ahead is None:
+                return
+            stamp = (node.get_clock().now() + rclpy.duration.Duration(seconds=ahead)).to_msg()
+            odom, fix, tr = Odometry(), PoseWithCovarianceStamped(), TransformStamped()
+            odom.header.stamp = fix.header.stamp = tr.header.stamp = stamp
+            odom.header.frame_id = tr.child_frame_id = "odom"
+            odom.child_frame_id = "base_footprint"
+            fix.header.frame_id = tr.header.frame_id = "map"
+            odom.pose.pose.position.x, odom.pose.pose.orientation.w = 1., 1.
+            tr.transform.translation.y, tr.transform.rotation.w = 2., 1.
+            odometry.publish(odom)
+            transforms.publish(TFMessage(transforms=[tr]))
+            fixes.publish(fix)
+
+        node.create_timer(.1, publish)
+        executor = SingleThreadedExecutor(context=context)
+        executor.add_node(node)
+        spinning = threading.Thread(target=executor.spin, daemon=True)
+        spinning.start()
+        self.addCleanup(spinning.join, 2)
+        self.addCleanup(executor.shutdown, 1)
+
+        self.assertEqual(nav_ready.probe(str(path)), (True, [], ["FAST-LIO", "RTAB-Map", "Nav2"]))
+        x, y, yaw, map_id = place_ros.measure(timeout=8.)
+        self.assertEqual((x, y, yaw, map_id), (1., 2., 0., map_identity(path)))
+        stranger = rclpy.create_node("velocity_smoother", context=context, namespace="/other")
+        stranger.create_publisher(Twist, "/cmd_vel", 1)
+        ahead = 2.
+        ready, problems, _ = nav_ready.probe(str(path))
+        self.assertFalse(ready)
+        self.assertIn("快 2.0 秒", problems[0])
+        self.assertIn("速度发布者", problems[-1])
+        ahead = None
+        self.assertIn("收不到 /odom", nav_ready.probe(str(path), 1.)[1][0])
+
+
+@ROS
 class Nav2Test(unittest.IsolatedAsyncioTestCase):
     async def test_nav2_goal_stop_and_graph_exclusion(self):
         import rclpy

@@ -2,6 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0
 """Offline checks for the g1-agent convenience command and place file helpers."""
 
+import contextlib
+import io
 import json
 import math
 import os
@@ -70,11 +72,21 @@ class PlaceFile(unittest.TestCase):
             path = Path(folder) / "places.toml"
             places.create(path, "walk", (0.3, 0.0, 0.5))
             places.add_place(path, "A", 1.0, 2.0, 0.0, "old")
-            with self.assertRaisesRegex(ValueError, "另一张地图"):
+            with self.assertRaisesRegex(ValueError, "不是在这张地图上标的"):
                 places.add_place(path, "B", 3.0, 4.0, 0.0, "new")
             places.remove_place(path, "A")
             places.add_place(path, "B", 3.0, 4.0, 0.0, "new")
             self.assertEqual((places.read(path)["map_id"], places.read(path)["policy"]), ("new", "walk"))
+
+    def test_old_places_without_a_map_are_not_bound_with_a_new_one(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "places.toml"
+            places.create(path, "walk", (0.3, 0.0, 0.5))
+            places.write(path, {**places.read(path), "places": {"A": [1., 2., 0.], "B": [3., 4., 0.]}})
+            before = path.read_text()
+            with self.assertRaisesRegex(ValueError, "不是在这张地图上标的"):
+                places.add_place(path, "A", 5., 6., 0., "map")
+            self.assertEqual(path.read_text(), before)
 
     def test_the_place_list_has_the_length_the_session_accepts(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -127,6 +139,13 @@ class Stillness(unittest.TestCase):
                 break
         self.assertEqual(state, "ready")
         self.assertGreaterEqual(still.samples[-1][0] - still.samples[0][0], 0.75)
+
+    def test_one_observation_counts_once(self):
+        still = places.Stillness()
+        for at in (0., .4, .8):
+            for _ in range(3):
+                still.add(at, 1., 1., 0.)
+        self.assertEqual((len(still.samples), still.result(.9)[0]), (3, "sampling"))
 
     def test_motion_blocks_and_stale_samples_expire(self):
         still = places.Stillness(window=1.0, position=0.05, yaw=0.05)
@@ -331,6 +350,27 @@ class Status(unittest.TestCase):
             with patch.object(g1_ctl, "STATE", Path(tmp) / "state"), \
                  patch.object(g1_ctl, "unit_state", return_value="inactive"):
                 self.assertFalse(g1_ctl.status(site, connect=lambda port: False))
+                (site / "secrets.env").unlink()
+                with contextlib.redirect_stdout(io.StringIO()) as output:
+                    self.assertFalse(g1_ctl.status(site, connect=lambda port: False))
+                self.assertIn("g1-agent secret", output.getvalue())
+
+    def test_other_services_may_take_their_key_from_the_environment(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            secrets = Path(tmp) / "secrets.env"
+            other = dict(planner=dict(model=dict(base_url="http://10.0.0.2/v1", model="m", api_key_env="OTHER_KEY")))
+
+            def check():
+                return g1_site.check_planner(Path(tmp) / "current", other).get("OTHER_KEY")
+
+            with patch.dict(os.environ, {"OTHER_KEY": ""}):
+                self.assertFalse(check())  # it may need none
+                secrets.write_text("LLM_API_KEY=of-another-service\n")
+                secrets.chmod(0o600)
+                with self.assertRaisesRegex(ValueError, "OTHER_KEY"):
+                    check()
+                os.environ["OTHER_KEY"] = "from-the-environment"
+                self.assertEqual(check(), "from-the-environment")
 
 
 class Command(unittest.TestCase):
@@ -349,11 +389,18 @@ class Command(unittest.TestCase):
 
     def test_site_and_session_commands_forward(self):
         calls = []
-        with patch.object(g1_ctl.subprocess, "run", side_effect=lambda cmd, **kw: calls.append(cmd) or
-                          type("R", (), {"returncode": 0})()):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(g1_ctl, "SITE", Path(tmp)), \
+                patch.object(g1_ctl.subprocess, "run", side_effect=lambda cmd, **kw: calls.append(cmd) or
+                             type("R", (), {"returncode": 0})()):
             self.assertEqual(g1_ctl.main(["site", "install", "--stop-source", "remote"]), 0)
             self.assertEqual(g1_ctl.main(["unlock"]), 0)
             self.assertEqual(g1_ctl.main(["stop"]), 0)
+            connection = Path(tmp) / "connection.json"  # of the other board
+            connection.touch()
+            self.assertEqual(g1_ctl.main(["unlock"]), 0)
+            self.assertEqual(calls.pop()[2:], ["--real", "--unlock", "--connection", str(connection)])
+            self.assertEqual(g1_ctl.main(["setup"]), 0)
+            self.assertTrue(calls.pop()[1].endswith("g1_setup.py"))
         self.assertTrue(calls[0][1].endswith("g1_site.py"))
         self.assertEqual(calls[0][2:], ["install", "--stop-source", "remote"])
         for call, flag in zip(calls[1:], ("--unlock", "--stop")):

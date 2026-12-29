@@ -103,7 +103,7 @@ def _block(title, rows, index, columns, height, hint):
         else:
             lines.append(_clip("  " + label, columns) if label else "")
     # Only the row under the cursor explains itself, below the list and in full.
-    detail = wrap(rows[index][1], columns - 2)[:height - len(lines) - 3]
+    detail = wrap(rows[index][1], columns - 2)[:max(0, height - len(lines) - 3)]
     return lines + ([""] if detail else []) + [f"{DIM}  {line}{PLAIN}" for line in detail]
 
 
@@ -145,10 +145,10 @@ def _select_by_number(title, rows, choices, index):
         print(f"  {number}  {label}" + "".join(f"\n       {line}" for line in detail.splitlines()))
     while True:
         answer = input(f"输入数字，0 返回 [{choices.index(index) + 1}]: ").strip()
-        if answer == "0":
-            raise Back
         if not answer:
             return index
+        if answer.isdecimal() and int(answer) == 0:  # also the full-width digit of a Chinese keyboard
+            raise Back
         if answer.isdecimal() and int(answer) <= len(choices):
             return choices[int(answer) - 1]
 

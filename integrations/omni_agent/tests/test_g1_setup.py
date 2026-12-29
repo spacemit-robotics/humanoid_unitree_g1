@@ -216,7 +216,7 @@ class Setup(unittest.TestCase):
 
     def test_board_questions_go_back_one_step(self):
         page = self.page(find_boards=lambda: ["10.1.2.3", "127.0.0.1"], read_connection=Mock(side_effect=[
-            ("", "连不上 10.9.9.9"), ("{}", ""), (json.dumps(dict(REMOTE, voice_token="")), ""),
+            ("", "连不上 10.9.9.9"), ("", ""), (json.dumps(dict(REMOTE, voice_token="")), ""),
             (json.dumps(REMOTE), "")]))
         self.answer("输入别的地址", Back, "输入别的地址", "10.9.9.9", "robot", "10.1.2.3", Back,
                     "10.1.2.3", "", "10.1.2.3", "", "本机")
@@ -405,6 +405,24 @@ class Setup(unittest.TestCase):
         self.assertEqual(tomllib.loads(with_preset)["planner"]["model"], preset)
         self.assertEqual(tomllib.loads(other)["planner"]["model"], {"base_url": "http://x/v1", "model": "m"})
         self.assertEqual(tomllib.loads(g1_setup.with_model(other, None)), tomllib.loads(robot))
+        spaced = other.replace("[planner.model]", "[ planner . model ]")
+        self.assertEqual(tomllib.loads(g1_setup.with_model(spaced, preset))["planner"]["model"], preset)
+
+    def test_a_model_without_an_address_is_shown_as_incomplete(self):
+        (self.site / "draft").mkdir()
+        (self.site / "draft/robot.toml").write_text('[planner.model]\nmodel = "m"\n')
+        page = self.page()
+        page.check()
+        self.assertEqual((page.model, self.row(page, "大模型").mark), (None, "✗"))
+
+    def test_autostart_that_was_refused_is_tried_again(self):
+        self.saved()
+        page = self.page()
+        self.command.return_value = subprocess.CompletedProcess([], 1)
+        self.answer("开机自动运行", "保存并启动", "保存并启动")
+        page.autostart = False
+        self.assertEqual(page.run(), 0)
+        self.assertFalse(page.lingering)
 
     def test_model_is_tried_with_a_real_request(self):
         seen = []
@@ -537,6 +555,12 @@ class Setup(unittest.TestCase):
         self.assertEqual(places.read(points)["places"], {})
         self.assertEqual(places.read(points)["policy"], "stand")
         self.assertEqual((self.site / "places.toml.bak").read_text(), marked)
+        # A file that cannot be written anew stays, with the settings in it.
+        points.write_text(marked.replace("[places]", "unknown = 1\n[places]"))
+        for _ in range(2):
+            with self.assertRaisesRegex(ValueError, "unknown"):
+                g1_setup.write_navigation(self.site, self.root, page.map, True)
+        self.assertIn("会议室", points.read_text())
         # Places without a nav.toml belong to an unknown map.
         (self.site / "nav.toml").unlink()
         points.write_text(marked)
@@ -638,6 +662,9 @@ class Setup(unittest.TestCase):
         result = subprocess.run([script, "setup"], env=env, capture_output=True, text=True)
         self.assertEqual(result.returncode, 1)
         self.assertIn("voicekitd", result.stderr)
+        env["G1_AGENT_PYTHON"] = "/bin/echo"  # a newer Python next to the one of the system
+        result = subprocess.run([script, "setup"], env=env, capture_output=True, text=True)
+        self.assertIn("g1_setup.py", result.stdout)
         env["G1_AGENT_PYTHON"] = "/bin/false"
         result = subprocess.run([script, "nav", "up"], env=env, capture_output=True, text=True)
         self.assertIn("请先执行 g1-agent setup", result.stderr)

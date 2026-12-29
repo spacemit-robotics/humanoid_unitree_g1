@@ -13,6 +13,8 @@ import json
 import os
 from pathlib import Path
 import re
+import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -82,7 +84,7 @@ def prepare_python(site, built):
     settings = site / "env"
     lines = settings.read_text(encoding="utf-8").splitlines() if settings.is_file() else []
     kept = [line for line in lines if not re.match(r"\s*(G1_AGENT_PYTHON|PYTHONPATH)=", line)]
-    settings.write_text("\n".join([f"G1_AGENT_PYTHON={python}", *kept]) + "\n", encoding="utf-8")
+    settings.write_text("\n".join([f"G1_AGENT_PYTHON={shlex.quote(str(python))}", *kept]) + "\n", encoding="utf-8")
     print("✓ Omni Agent 已安装")
     return python
 
@@ -155,7 +157,7 @@ def credentials(text, host):
     """Check the credential file and point it at the address the board was reached at."""
     try:
         info = json.loads(text)
-        port = urlsplit(info["endpoint"]).port
+        port = urlsplit(info["endpoint"]).port or OPERATOR_PORT
     except (ValueError, KeyError, TypeError):
         raise ValueError(f"运控板的 ~/{CONNECTION} 内容不完整，请重启它的 G1 服务") from None
     missing = [name for name in ("navigation_token", "voice_token", "token") if not info.get(name)]
@@ -216,7 +218,7 @@ def with_model(text, model):
     kept, inside = [], False
     for line in text.splitlines():
         if line.lstrip().startswith("["):
-            inside = re.match(r"\s*\[planner\.model[].]", line) is not None
+            inside = re.match(r"\s*\[\s*planner\s*\.\s*model\s*[].]", line) is not None
         if not inside:
             kept.append(line)
     text = "\n".join(kept).rstrip() + "\n" + (f"\n{model_table(model)}\n" if model else "")
@@ -247,7 +249,7 @@ def measured_sound(site):
     if not path.is_file():
         return False
     audio = json.loads(path.read_text(encoding="utf-8"))["audio"]
-    return (audio["input_device"], audio["capture_channels"]) != (-1, 1)
+    return (audio.get("input_device", -1), audio.get("capture_channels", 1)) != (-1, 1)
 
 
 def draft_voice(site, card):
@@ -357,7 +359,7 @@ def write_navigation(site, built, database, reset_places=False):
         places.create(points, "stand", (0.6, 0., 1.))
     elif reset_places:
         data = places.read(points)
-        points.replace(points.with_name(points.name + ".bak"))
+        shutil.copyfile(points, points.with_name(points.name + ".bak"))
         places.write(points, {**data, "map_id": "", "places": {}})
 
 
@@ -446,10 +448,14 @@ class Setup:
         self.model, self.key, self.new_model = None, "", False
         if robot.is_file():
             self.model = tomllib.loads(robot.read_text(encoding="utf-8")).get("planner", {}).get("model")
+        partial = self.model is not None and not (self.model.get("base_url") and self.model.get("model"))
+        if partial:
+            self.model = None
         if self.model and secrets.is_file():
             self.key = read_env(secrets).get(self.model.get("api_key_env", "LLM_API_KEY"), "")
         self.board_row = Row("✗", "还没有连接", "语音动作和导航靠它指挥机器人")
-        self.model_row = Row("!", "还没有配置", NO_MODEL) if self.first else Row("-", "不用，只听固定口令", NO_MODEL)
+        self.model_row = (Row("✗", "配置不完整，按回车重新选", NO_MODEL) if partial else
+                          Row("!", "还没有配置", NO_MODEL) if self.first else Row("-", "不用，只听固定口令", NO_MODEL))
         # Map: `map` is the one to use, `old_map` the one the marked places belong to.
         self.map, self.nav_error = read_map(site)
         self.old_map, self.reset_places, self.marked = self.map, False, 0
@@ -555,7 +561,7 @@ class Setup:
             if reason == DENIED:
                 print(f"✗ {reason}。忘了密码，可以给运控板接上屏幕和键盘，执行 sudo passwd {user} 重设")
         try:
-            info = credentials(reply, host) if reply else None
+            info = None if reason else credentials(reply, host)
         except ValueError as error:
             reason = str(error)
         if reason:
@@ -777,7 +783,8 @@ class Setup:
             verb = ("disable", "enable")[self.autostart] + "-linger"
             if subprocess.run(["loginctl", verb]).returncode:
                 print(f"- 没有设置成功，可以执行 sudo loginctl {verb} $USER")
-            self.lingering = self.autostart
+            else:
+                self.lingering = self.autostart
         self.saved = (self.autostart, self.link, self.map)
         install_services(self.site, self.built, card)
         problems = [f"运控板 {self.board_row.text}"] if self.board_row.mark == "✗" else []
@@ -808,7 +815,10 @@ def main():
     built = staging()
     if Path(sys.prefix).resolve() != (SITE / "venv").resolve():
         if sys.version_info < (3, 11):
-            raise ValueError("Omni Agent 需要 Python 3.11 或更新版本")
+            raise ValueError("Omni Agent 需要 Python 3.11 或更新版本。装好后用 G1_AGENT_PYTHON 指定它再执行")
+        from g1_runtime.nav_config import private_site
+
+        private_site(SITE)  # before anything in it is run
         python = prepare_python(SITE, built)
         env = {name: value for name, value in os.environ.items() if name != "PYTHONPATH"}
         sys.stdout.flush()

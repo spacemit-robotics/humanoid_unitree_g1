@@ -24,20 +24,13 @@ import time
 
 from g1_runtime.catalog import PROFILE
 from g1_runtime.compat import tomllib
+from g1_runtime.nav_config import private_site
 from g1_runtime.operator import Rejected
 
 HERE = PROFILE.parent
 STATE = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
 SITE = Path(os.environ.get("G1_AGENT_SITE") or Path.home() / ".config/g1-agent")
 KEY = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
-
-
-def private_site(site):
-    site = Path(site)
-    if (not site.is_dir() or site.is_symlink() or site.stat().st_uid != os.getuid()
-            or site.stat().st_mode & 0o077):
-        raise ValueError(f"请先执行 g1-agent setup。站点目录 {site} 须只有当前用户能访问")
-    return site
 
 
 def _write_private(path, text):
@@ -161,9 +154,9 @@ def status(site, *, connect=_reachable, command=None):
         from g1_site import check_planner
 
         try:
-            check_planner(current, robot)
-            row(True, f"慢脑密钥：secrets.env 已设置 {model.get('api_key_env', 'LLM_API_KEY')}")
-        except ValueError as error:
+            env, key = check_planner(current, robot), model.get("api_key_env", "LLM_API_KEY")
+            row(True if env.get(key) else None, f"慢脑密钥：{'已设置' if env.get(key) else '没有设置'} {key}")
+        except (OSError, ValueError) as error:
             row(False, f"慢脑密钥：{error}")
     else:
         row(None, "慢脑：未配置（仅快脑）")
@@ -207,7 +200,11 @@ def _print(rows, ok):
 
 
 def forward(flag):
-    return subprocess.run([sys.executable, str(HERE / "g1_agent.py"), "--real", flag]).returncode
+    command = [sys.executable, str(HERE / "g1_agent.py"), "--real", flag]
+    connection = SITE / "connection.json"
+    if connection.is_file():  # with two boards, the default file is on the other one
+        command += ["--connection", str(connection)]
+    return subprocess.run(command).returncode
 
 
 def measure_place(env, options):
@@ -229,7 +226,10 @@ def refresh_places(*, ask=None):
         info = session_info(command=ask)
         if info is None or navigation_places(info) is None:
             return True
-        names = navigation_places(session_info("reload_places", command=ask))
+        info = session_info("reload_places", command=ask)
+        if info is None:  # it has just ended
+            return True
+        names = navigation_places(info)
     except (Rejected, ValueError, OSError) as error:
         print(f"✗ 正在运行的会话还在用旧地点，仍会去（{error}）。处理后执行一次 g1-agent nav up 更新")
         return False
@@ -298,7 +298,7 @@ def ros_environment(nav, base=None):
     """Environment after sourcing nav.toml ros_setup, with ROS_DOMAIN_ID from the same file."""
     env = dict(os.environ if base is None else base)
     if nav["ros_setup"]:
-        script = 'for f in "$@"; do . "$f" || { echo "无法加载 $f" >&2; exit 1; }; done\nexec env -0'
+        script = 'for f in "$@"; do . "$f" >&2 || { echo "无法加载 $f" >&2; exit 1; }; done\nexec env -0'
         result = subprocess.run([shutil.which("bash") or "bash", "-c", script, "g1-nav-env", *nav["ros_setup"]],
                                 env=env, capture_output=True, timeout=60)
         if result.returncode != 0:
@@ -354,7 +354,7 @@ def places_problems(nav):
     if not data["places"]:
         return ["还没有标过地点"]
     if not data["map_id"]:
-        return ["地点文件没有绑定地图，请重新标地点"]
+        return ["地点文件没有绑定地图，请删光旧地点后重新标"]
     try:
         Settings.load(nav["places"])  # what the session loads, checked before anything is stopped for it
     except (OSError, ValueError) as error:
@@ -569,7 +569,7 @@ def stack_up(nav, env, *, probe=None, popen=subprocess.Popen, sleep=time.sleep, 
 
 def release_session(*, run=subprocess.run, sleep=time.sleep, clock=time.monotonic):
     """Stop the voice-action service and wait for its lock. Returns True when it was running."""
-    stopped = unit_state(AGENT_UNIT) == "active"
+    stopped = unit_state(AGENT_UNIT) in ("active", "activating", "reloading")  # it may be about to restart
     if stopped:
         state = STATE / NAV_STATE
         state.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -602,7 +602,8 @@ def restore_voice_actions(*, run=subprocess.run):
 
 def voice_up(nav, *, restart=False, run=subprocess.run, sleep=time.sleep, clock=time.monotonic):
     """Make sure VoiceKit runs. Older installed units stop it together with the voice-action service."""
-    if nav["voice_socket"].is_socket() and not restart:
+    # A program that was killed leaves its socket behind.
+    if nav["voice_socket"].is_socket() and not restart and unit_state(VOICE_UNIT) not in ("inactive", "failed"):
         return
     run(["systemctl", "--user", "start", VOICE_UNIT], check=True)
     end = clock() + 60.
@@ -678,6 +679,8 @@ def nav_arm(*, ask=None):
         raise ValueError("导航会话没有运行，先执行 g1-agent nav up")
     if not info["state"]["owned"]:
         info = session_info("arm_navigation", command=ask)
+        if info is None:
+            raise ValueError("导航会话刚刚退出，先执行 g1-agent nav up")
     print("\n".join(session_rows(info)))
     return 0
 
@@ -693,7 +696,8 @@ def session_down(*, ask=None, sleep=time.sleep, clock=time.monotonic):
     """End the background session. It withdraws its authority and hands control back on SIGTERM."""
     state = STATE / NAV_STATE
     if session_busy(STATE / NAV_ROOT):
-        records = _started(state, "session.json")
+        # A session that crashed leaves its record behind, and another one may run by now.
+        records = [item for item in _started(state, "session.json") if _alive(item["pid"])]
         info = session_info(command=ask)
         if not records:
             if info and navigation_places(info) is None:
@@ -856,6 +860,8 @@ def main(argv=None):
         nav_sub.add_parser(name, help=text_help)
 
     args = parser.parse_args(argv)
+    if args.command == "setup":
+        return subprocess.run([sys.executable, str(HERE / "g1_setup.py")]).returncode
     if args.command == "site":
         if not args.arguments or args.arguments[0] not in SITE_ACTIONS:
             parser.error("site 后须接 init、prepare、check、install、enable 或 rollback")
@@ -879,5 +885,7 @@ if __name__ == "__main__":
     os.umask(0o077)
     try:
         sys.exit(main())
-    except (ValueError, KeyError, Rejected, OSError, ImportError, subprocess.CalledProcessError) as error:
+    except KeyboardInterrupt:
+        sys.exit("\n已中断")
+    except (ValueError, KeyError, Rejected, OSError, ImportError, subprocess.SubprocessError) as error:
         sys.exit(f"G1 命令失败 · {error}")

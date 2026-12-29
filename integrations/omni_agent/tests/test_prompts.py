@@ -104,7 +104,8 @@ class Prompts(unittest.TestCase):
 
     def test_numbers_are_asked_without_a_capable_terminal(self):
         question = f"select('选哪个', {self.ROWS}, 2)"
-        outputs = self.check(question, {("\n",): "2", ("9\n", "1\n"): "0", ("0\n",): "back"}, term="dumb")
+        outputs = self.check(question, {("\n",): "2", ("9\n", "1\n"): "0", ("0\n",): "back", ("０\n",): "back"},
+                             term="dumb")
         self.assertIn("  2  乙", outputs[0])
         # A window that is too low for the list falls back as well.
         self.check(question, {("1\n",): "0"}, size=(10, 80))

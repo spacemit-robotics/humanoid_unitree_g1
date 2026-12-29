@@ -11,7 +11,6 @@ import argparse
 import json
 import math
 import sys
-import threading
 import time
 
 from .localization import Localization
@@ -68,12 +67,14 @@ def measure(*, timeout=20., max_pose_variance=1., dead_reckoning_m=5.):
         sensor = Sensor(node, max_pose_variance=max_pose_variance, dead_reckoning_m=dead_reckoning_m)
         executor = SingleThreadedExecutor(context=context)
         executor.add_node(node)
-        thread = threading.Thread(target=executor.spin, name="g1-places", daemon=True)
-        thread.start()
         try:
             end = time.monotonic() + timeout
             reason = "等待定位"
             while time.monotonic() < end:
+                # Callbacks run between two looks at the pose, so that a look never sees half an update.
+                look = time.monotonic() + POLL_S
+                while (left := look - time.monotonic()) > 0:
+                    executor.spin_once(timeout_sec=left)
                 reason, pose = sensor.snapshot()
                 if reason:
                     still.reset()
@@ -82,11 +83,9 @@ def measure(*, timeout=20., max_pose_variance=1., dead_reckoning_m=5.):
                     state, mean, reason = still.result(time.monotonic())
                     if state == "ready":
                         return (*mean, sensor.map_id)
-                time.sleep(POLL_S)
             raise ValueError(f"{timeout:.0f} s 内未得到静止定位：{reason}")
         finally:
             executor.shutdown(timeout_sec=1)
-            thread.join(timeout=1)
     finally:
         node.destroy_node()
         context.try_shutdown()

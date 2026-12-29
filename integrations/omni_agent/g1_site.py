@@ -118,14 +118,17 @@ def check_planner(folder, site):
     from omni_agent.config import read_env
 
     model = site.get("planner", {}).get("model")
-    path = folder.parent / "secrets.env"
-    # Other services may still take their key from the environment instead.
-    if not model or model.get("base_url") != "https://api.deepseek.com" and not path.exists():
+    if not model:
         return os.environ.copy()
+    path, key = folder.parent / "secrets.env", model.get("api_key_env", "LLM_API_KEY")
+    # Other services may still take their key from the environment instead.
+    if model.get("base_url") != "https://api.deepseek.com" and (os.environ.get(key) or not path.exists()):
+        return os.environ.copy()
+    if not path.exists():
+        raise FileNotFoundError(f"缺少 {path}，请先执行 g1-agent secret")
     info = path.lstat()
     if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
         raise ValueError("secrets.env 必须是当前用户的私有普通文件（0600）")
-    key = model.get("api_key_env", "LLM_API_KEY")
     if not read_env(path).get(key):
         raise ValueError(f"请在 secrets.env 设置 {key}")
     return {**os.environ, key: "checked-locally"}
@@ -235,7 +238,7 @@ TimeoutStopSec=15
 """
     if usb_audio:
         device, index = usb_audio
-        if not re.fullmatch(r"usb-[a-zA-Z0-9._+-]+", device) or not re.fullmatch(r"0|[1-9][0-9]*", index):
+        if not re.fullmatch(r"usb-[a-zA-Z0-9._+:=@#-]+", device) or not re.fullmatch(r"0|[1-9][0-9]*", index):
             raise ValueError("请提供 /dev/snd/by-id 下的 USB 设备文件名和 ALSA 卡号")
         guard = f"{python} -I {HERE}/g1_runtime/audio_guard.py /dev/snd/by-id/{device} /dev/snd/controlC{index}"
         rendered["g1-usb-audio.conf"] = f"""[Unit]
@@ -378,7 +381,8 @@ def enable(site, *, units_dir=None, run=subprocess.run, restart=True):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("init", "prepare", "check", "install", "enable", "rollback"))
-    parser.add_argument("--site", type=Path, default=Path.home() / ".config/g1-agent")
+    parser.add_argument("--site", type=Path,
+                        default=os.environ.get("G1_AGENT_SITE") or Path.home() / ".config/g1-agent")
     parser.add_argument("--voicekitd", type=Path)
     parser.add_argument("--no-restart", action="store_true", help="enable 时只链接并加载，不重启服务")
     parser.add_argument("--refresh-units", action="store_true",

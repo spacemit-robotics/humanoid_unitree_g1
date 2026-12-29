@@ -74,6 +74,9 @@ class AudioGuard(unittest.TestCase):
         units = g1_site.units(*args, ("usb-SPV", "0"))
         guard = units.pop("g1-usb-audio.conf")
         self.assertEqual(units, g1_site.units(*args))
+        # Every character that udev keeps in a device name.
+        name = "usb-A:b=c@d#e+f.g_h-00"
+        self.assertIn(name, g1_site.units(*args, (name, "1"))["g1-usb-audio.conf"])
         self.assertIn("ExecStart=\nExecStart=", guard)
         self.assertIn(" -I ", guard)
         self.assertIn("audio_guard.py /dev/snd/by-id/usb-SPV /dev/snd/controlC0 /usr/bin/voicekitd --config", guard)

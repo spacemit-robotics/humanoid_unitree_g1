@@ -82,8 +82,8 @@ def _bind(data, map_id, path):
     if not map_id:
         raise ValueError("未读取到当前定位地图标识")
     # Without places nothing depends on the former map.
-    if data["places"] and data["map_id"] and data["map_id"] != map_id:
-        raise ValueError(f"{path} 里的地点是在另一张地图上标的，未修改；请核对地图，或删光旧地点后重新标")
+    if data["places"] and data["map_id"] != map_id:
+        raise ValueError(f"{path} 里的旧地点不是在这张地图上标的，未修改；请核对地图，或删光旧地点后重新标")
 
 
 def add_place(path, name, x, y, yaw, map_id):
@@ -123,6 +123,8 @@ class Stillness:
         self.samples.clear()
 
     def add(self, at, x, y, yaw):
+        if self.samples and at <= self.samples[-1][0]:
+            return  # the same observation, seen again
         self.samples.append((at, x, y, yaw))
         while self.samples and at - self.samples[0][0] > self.window:
             self.samples.pop(0)

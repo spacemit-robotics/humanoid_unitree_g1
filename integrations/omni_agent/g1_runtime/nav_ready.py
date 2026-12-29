@@ -10,7 +10,7 @@ import sqlite3
 import sys
 import time
 
-from .localization import MAP_PARAMETERS, MAX_AGE_NS, localization_database, map_identity
+from .localization import FUTURE_NS, MAP_PARAMETERS, MAX_AGE_NS, localization_database, map_identity
 
 CMD_VEL_PUBLISHERS = {"velocity_smoother", "behavior_server"}
 ODOM_RANGE_M = 1000.  # no site is this large; a diverged FAST-LIO passes it within seconds
@@ -19,7 +19,7 @@ RESTART = "，请执行 g1-agent nav down 再 nav up"
 
 
 def odometry_problem(sample):
-    """Judge the freshest (age in seconds, x, y) seen from /odom, or None when nothing arrived."""
+    """Judge the newest (age in seconds, x, y) from /odom, or None when nothing arrived."""
     if sample is None:
         return "收不到 /odom 数据（FAST-LIO 或雷达已停）" + RESTART
     age, x, y = sample
@@ -27,6 +27,8 @@ def odometry_problem(sample):
         return "里程计已发散，位置不可信" + RESTART
     if age > MAX_AGE_NS["odom"] / 1e9:
         return f"里程计落后 {age:.1f} 秒" + RESTART
+    if age < -FUTURE_NS / 1e9:
+        return f"里程计的时间比本机快 {-age:.1f} 秒，请先校准时间"
     return ""
 
 
@@ -62,12 +64,18 @@ def probe(database, timeout=5.):
     executor = SingleThreadedExecutor(context=context)
     executor.add_node(node)
     try:
-        odometry = []
+        newest = None
 
         def on_odometry(msg):
-            stamp, p = msg.header.stamp, msg.pose.pose.position
-            age = node.get_clock().now().nanoseconds / 1e9 - stamp.sec - stamp.nanosec / 1e9
-            odometry.append((age, p.x, p.y))
+            nonlocal newest
+            newest = msg
+
+        def odometry():
+            # Aged when it is judged, so that a source which has just stopped looks late.
+            if newest is None:
+                return None
+            stamp, p = newest.header.stamp, newest.pose.pose.position
+            return node.get_clock().now().nanoseconds / 1e9 - stamp.sec - stamp.nanosec / 1e9, p.x, p.y
 
         node.create_subscription(Odometry, "/odom", on_odometry, qos_profile_sensor_data)
         client = ActionClient(node, NavigateToPose, "/navigate_to_pose")
@@ -85,11 +93,10 @@ def probe(database, timeout=5.):
             problems.append("没有 /odom 发布者（FAST-LIO 未运行）")
         else:
             # Samples queued while this node was busy look late, so wait for one that is fresh.
-            # A stack that really lags never delivers it, and its best sample is reported.
             wait = time.monotonic() + 2.
-            while time.monotonic() < wait and (not odometry or odometry_problem(min(odometry))):
+            while time.monotonic() < wait and odometry_problem(odometry()):
                 executor.spin_once(timeout_sec=.1)
-            if why := odometry_problem(min(odometry, default=None)):
+            if why := odometry_problem(odometry()):
                 problems.append(why)
         if not node.count_publishers(CAMERA):
             problems.append("相机没有启动，定位需要它（相机服务：sudo systemctl start g1-realsense.service）")
@@ -110,7 +117,7 @@ def probe(database, timeout=5.):
                 opened = localization_database(future.result())
                 if not opened:
                     problems.append("RTAB-Map 不在定位模式（Mem/IncrementalMemory）")
-                elif os.path.realpath(opened) != os.path.realpath(database):
+                elif os.path.realpath(os.path.expanduser(opened)) != os.path.realpath(database):
                     problems.append(f"RTAB-Map 打开的数据库与站点配置不同：{opened}")
                 else:
                     try:
@@ -124,8 +131,10 @@ def probe(database, timeout=5.):
             found = []
             if node.count_publishers("/navigate_to_pose/_action/status") != 1:
                 found.append("无法确认 Nav2 目标服务唯一")
-            publishers = [p.node_name for p in node.get_publishers_info_by_topic("/cmd_vel")
-                          if p.node_namespace == "/" and p.topic_type == "geometry_msgs/msg/Twist"]
+            # The session accepts only plain Twist from the root namespace, so anything else counts as a stranger.
+            publishers = [p.node_name if (p.node_namespace, p.topic_type) == ("/", "geometry_msgs/msg/Twist")
+                          else f"{p.node_namespace} {p.node_name} {p.topic_type}"
+                          for p in node.get_publishers_info_by_topic("/cmd_vel")]
             listeners = [i.node_name for i in node.get_subscriptions_info_by_topic("/cmd_vel")]
             return found + velocity_problems(publishers, listeners, client.server_is_ready())
 

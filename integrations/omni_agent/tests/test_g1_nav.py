@@ -160,9 +160,10 @@ class Environment(unittest.TestCase):
     def test_sources_setup_and_sets_domain(self):
         with tempfile.TemporaryDirectory() as tmp:
             setup = Path(tmp) / "setup.sh"
-            setup.write_text('export G1_TEST_ROS=yes\nexport PYTHONPATH=/ros/site:$PYTHONPATH\n')
+            setup.write_text('echo a warning\nexport G1_TEST_ROS=yes\nexport PYTHONPATH=/ros/site:$PYTHONPATH\n')
             nav = {"ros_setup": [str(setup)], "domain": 73}
             env = g1_ctl.ros_environment(nav, base={"PATH": "/usr/bin:/bin", "PYTHONPATH": "/agent"})
+            self.assertFalse([name for name in env if "warning" in name])
             self.assertEqual(env["G1_TEST_ROS"], "yes")
             self.assertEqual(env["PYTHONPATH"], "/ros/site:/agent")
             self.assertEqual(env["ROS_DOMAIN_ID"], "73")
@@ -180,6 +181,7 @@ class Environment(unittest.TestCase):
         self.assertIn("落后 315.0 秒", nav_ready.odometry_problem((315., 1., 2.)))
         self.assertIn("发散", nav_ready.odometry_problem((.05, -5.9e5, 3.5e5)))
         self.assertIn("发散", nav_ready.odometry_problem((.05, float("nan"), 0.)))
+        self.assertIn("快 2.0 秒", nav_ready.odometry_problem((-2., 1., 2.)))
 
     def test_navigation_programs_never_wait_for_a_stuck_network(self):
         nav = {"ros_setup": [], "domain": 73}
@@ -504,12 +506,19 @@ class UpDown(unittest.TestCase):
         with patch.object(g1_ctl, "session_busy", return_value=True), \
                 patch.object(g1_ctl.os, "kill", side_effect=AssertionError("must keep running")):
             g1_ctl.session_down(ask=ask)
+            # The record of a navigation session that crashed before it.
+            crashed = subprocess.Popen(["true"], start_new_session=True)
+            state = private_dir(self.state / "g1-agent/nav")
+            (state / "session.json").write_text(json.dumps([recorded(crashed.pid)]))
+            crashed.wait()
+            g1_ctl.session_down(ask=ask)
 
     def test_down_ends_only_an_idle_background_session(self):
         root, state = private_dir(self.state / "g1-agent/real"), private_dir(self.state / "g1-agent/nav")
         holder = subprocess.Popen(
             [sys.executable, "-c", "import fcntl,sys,time; f=open(sys.argv[1],'a'); fcntl.flock(f, 2); "
-             "print('held', flush=True); time.sleep(30)", str(root / "session.lock")], stdout=subprocess.PIPE)
+             "print('held', flush=True); time.sleep(30)", str(root / "session.lock")],
+            stdout=subprocess.PIPE, start_new_session=True)
         try:
             holder.stdout.readline()
             (state / "session.json").write_text(json.dumps([recorded(holder.pid)]))
@@ -641,6 +650,15 @@ class Listen(unittest.TestCase):
         self.assertNotIn("--arm-navigation", log["popen"][0])
         self.assertEqual(set(log["asked"]), {"status"})
         self.assertEqual(json.loads((self.state / "g1-agent/nav/session.json").read_text())[0]["pid"], 4242)
+        # A service that waits for its restart would take the lock back later.
+        self.assertIn(["systemctl", "--user", "stop", "g1-agent.service"],
+                      self.up(unit="activating", replies=[session()])[1]["run"])
+
+    def test_up_starts_a_voice_service_that_left_its_socket_behind(self):
+        self.addCleanup(os.chdir, os.getcwd())
+        start = ["systemctl", "--user", "start", "g1-agent-voice.service"]
+        self.assertEqual(self.up(unit="failed", replies=[session()])[1]["run"], [start])
+        self.assertEqual(self.up(unit=None, replies=[session()])[1]["run"], [])
 
     def test_down_brings_back_only_the_voice_actions_that_navigation_stopped(self):
         cwd = os.getcwd()
@@ -792,6 +810,15 @@ class Listen(unittest.TestCase):
         self.assertEqual(asked, ["status"])
         with self.assertRaisesRegex(ValueError, "nav up"):
             g1_ctl.nav_arm(ask=ask(dict(state={}, capabilities=[])))
+
+        async def ending(path, name):
+            if name != "status":
+                raise ConnectionRefusedError
+            return session()
+
+        with self.assertRaisesRegex(ValueError, "nav up"):
+            g1_ctl.nav_arm(ask=ending)
+        self.assertTrue(g1_ctl.refresh_places(ask=ending))
         self.assertIsNone(g1_ctl.session_info())
         asked.clear()
         self.assertEqual(g1_ctl.nav_disarm(ask=ask(session())), 0)
