@@ -30,12 +30,11 @@ class Sensor(Localization):
         self.observe(node)
 
     def _odom(self, msg):
-        p, q = msg.pose.pose.position, msg.pose.pose.orientation
-        # An odometry source that has not initialized reports exactly zero; never mark a place from it.
-        if not (p.x or p.y) or not super()._odom(msg):
+        q = msg.pose.pose.orientation
+        # A source without a pose sends a null quaternion. Zero x and y alone are its origin, a valid place.
+        if not .9 <= math.hypot(q.x, q.y, q.z, q.w) <= 1.1 or not super()._odom(msg):
             return False
-        if .9 <= math.hypot(q.x, q.y, q.z, q.w) <= 1.1:
-            self.odom_yaw = math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y ** 2 + q.z ** 2))
+        self.odom_yaw = math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y ** 2 + q.z ** 2))
         return True
 
     def snapshot(self):

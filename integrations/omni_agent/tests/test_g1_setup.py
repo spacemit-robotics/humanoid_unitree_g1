@@ -457,6 +457,57 @@ class Setup(unittest.TestCase):
         self.assertEqual(nav_config.load(self.site / "nav.toml", self.site)["database"], office)
         self.assertEqual((self.site / "nav.toml.bak").read_text(), old)
 
+    def test_file_without_a_map_can_be_repaired_on_the_page(self):
+        office, = self.maps("office.db")
+        path = self.site / "nav.toml"
+        self.page()
+        path.write_text("domain = 73\n")
+        page = self.page()
+        self.assertEqual(self.row(page, "导航地图").text, "还没有选，不能导航")
+        self.answer("office.db")
+        page.edit_map()
+        self.assertIn("缺少 database", self.row(page, "导航地图").detail)
+        g1_setup.write_navigation(self.site, self.root, page.map)
+        self.assertEqual(nav_config.load(path, self.site)["database"], office)
+        self.assertEqual((self.site / "nav.toml.bak").read_text(), "domain = 73\n")
+
+    def test_map_is_replaced_however_its_key_is_written_or_not_at_all(self):
+        office, lab = self.maps("office.db", "lab.db")
+        self.page()
+        path = self.site / "nav.toml"
+        for key in ("database", '"database"', "'database'"):
+            path.write_text(f'domain = 73\n{key} = "{office}"  # office\n')
+            g1_setup.write_navigation(self.site, self.root, lab)
+            self.assertEqual(nav_config.load(path, self.site)["database"], lab)
+        text = f'"data\\u0062ase" = "{office}"\n'
+        path.write_text(text)
+        with self.assertRaisesRegex(ValueError, "手动把 database 改成"):
+            g1_setup.write_navigation(self.site, self.root, lab)
+        self.assertEqual(path.read_text(), text)
+
+    def test_another_map_resets_the_place_file_that_navigation_uses(self):
+        office, lab = self.maps("office.db", "lab.db")
+        self.page()
+        g1_setup.write_navigation(self.site, self.root, office)
+        path, unused, points = self.site / "nav.toml", self.site / "places.toml", self.site / "own/office.toml"
+        places.add_place(unused, "旧地点", 1., 2., 0., "rtabmap:1@1.0@2026-01-01 00:00:00")
+        kept = unused.read_text()
+        path.write_text(path.read_text() + f'places = "{points}"\n')
+        g1_setup.write_navigation(self.site, self.root, office)
+        self.assertEqual(places.read(points)["places"], {})
+        for name in ("会议室", "前台"):
+            places.add_place(points, name, 1., 2., 0., "rtabmap:1@1.0@2026-01-01 00:00:00")
+        marked = points.read_text()
+        page = self.page()
+        self.assertEqual(page.marked, 2)
+        self.answer("lab.db", "重新标地点")
+        page.edit_map()
+        self.assertIn("office.toml.bak", self.row(page, "导航地图").detail)
+        g1_setup.write_navigation(self.site, self.root, page.map, page.reset_places)
+        self.assertEqual(places.read(points)["places"], {})
+        self.assertEqual((points.parent / "office.toml.bak").read_text(), marked)
+        self.assertEqual(unused.read_text(), kept)
+
     def test_another_map_does_not_silently_keep_the_places(self):
         office, lab = self.maps("office.db", "lab.db")
         self.page()

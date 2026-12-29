@@ -290,9 +290,18 @@ def read_map(site):
     try:
         return Path(nav_config.load(path, site)["database"]), ""
     except ValueError as error:
-        with contextlib.suppress(ValueError, TypeError):
+        with contextlib.suppress(ValueError, TypeError, KeyError):
             return Path(tomllib.loads(path.read_text(encoding="utf-8"))["database"]), str(error)
         return None, str(error)
+
+
+def places_file(site):
+    """The place file that navigation uses. A usable nav.toml may name another one."""
+    from g1_runtime import nav_config
+
+    with contextlib.suppress(ValueError):
+        return nav_config.load(site / "nav.toml", site)["places"]
+    return site / "places.toml"
 
 
 def map_files(current):
@@ -313,12 +322,12 @@ def write_navigation(site, built, database, reset_places=False):
     from g1_runtime import nav_config, places
     from g1_runtime.toml_writer import toml_value
 
-    path, draft, points = site / "nav.toml", site / "nav.toml.new", site / "places.toml"
+    path, draft = site / "nav.toml", site / "nav.toml.new"
     line, now = f"database = {toml_value(str(database))}", read_map(site)
     if now != (database, ""):
         if now[0] and not now[1]:
-            content = re.sub(r"(?m)^[ \t]*database[ \t]*=.*$", lambda _: line, path.read_text(encoding="utf-8"),
-                             count=1)
+            content = re.sub(r"(?m)^[ \t]*([\"']?)database\1[ \t]*=.*$", lambda _: line,
+                             path.read_text(encoding="utf-8"), count=1)
         else:
             ros = next(iter(sorted(ROS.glob("*/setup.bash"))))
             launch = ["ros2", "launch", "humanoid"]
@@ -332,16 +341,19 @@ def write_navigation(site, built, database, reset_places=False):
                 f"ros_setup = {toml_value([str(ros), str(built / 'setup.bash')])}",
                 "start = [", *(f"  {toml_value(command)}," for command in start), "]"]) + "\n"
         draft.write_text(content, encoding="utf-8")
-        nav_config.load(draft, site)
+        if nav_config.load(draft, site)["database"] != database:
+            raise ValueError(f"没能更新 {path} 里的地图，请手动把 database 改成 {database}，再保存一次")
         # An interrupted run must not lose the map that was in use.
         if path.is_file():
             path.replace(site / "nav.toml.bak")
         draft.replace(path)
+    points = places_file(site)
     if not points.exists():
+        points.parent.mkdir(parents=True, exist_ok=True)
         places.create(points, "stand", (0.6, 0., 1.))
     elif reset_places:
         data = places.read(points)
-        points.replace(site / "places.toml.bak")
+        points.replace(points.with_name(points.name + ".bak"))
         places.write(points, {**data, "map_id": "", "places": {}})
 
 
@@ -437,9 +449,10 @@ class Setup:
         # Map: `map` is the one to use, `old_map` the one the marked places belong to.
         self.map, self.nav_error = read_map(site)
         self.old_map, self.reset_places, self.marked = self.map, False, 0
-        if (site / "places.toml").is_file():
+        self.places = places_file(site)
+        if self.places.is_file():
             with contextlib.suppress(ValueError):
-                self.marked = len(places.read(site / "places.toml")["places"])
+                self.marked = len(places.read(self.places)["places"])
         # Switches: the first run suggests both.
         self.lingering = lingering()
         self.autostart = self.first or bool(self.lingering)
@@ -482,7 +495,7 @@ class Setup:
         if self.nav_error:
             notes.append(f"现在的 nav.toml 不能用（{self.nav_error}），保存时会重新生成，旧文件备份为 nav.toml.bak")
         if self.reset_places:
-            notes.append("保存时会清空地点，要重新标，旧文件备份为 places.toml.bak")
+            notes.append(f"保存时会清空地点，要重新标，旧文件备份为 {self.places.name}.bak")
         return Row("✓", self.map.name, "\n".join(notes))
 
     def sound_row(self):
@@ -638,7 +651,7 @@ class Setup:
     def keep_places(self):
         """Another map may have another origin, and neither file tells. Wrong places would send the robot astray."""
         return select(f"已经标过 {self.marked} 个地点，换地图后它们的位置可能对不上", [
-            ("重新标地点", "保存时清空，旧文件备份为 places.toml.bak"),
+            ("重新标地点", f"保存时清空，旧文件备份为 {self.places.name}.bak"),
             ("地点还能用", "只有新地图是在原来那张上接着建的，才选这个")]) == 1
 
     def edit_autostart(self):

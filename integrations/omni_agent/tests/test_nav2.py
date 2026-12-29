@@ -624,7 +624,7 @@ class MapCheck(unittest.TestCase):
         self.assertEqual(send(1), (1, "sending"))
         self.assertEqual(send(2), (0, "rejected"))
 
-    def test_place_sensor_adds_heading_and_skips_uninitialized_odometry(self):
+    def test_place_sensor_adds_heading_and_skips_odometry_without_a_pose(self):
         nav = self.observer(Sensor)
         nav.odom_yaw, nav.dead_reckoning_m = 0., 5.
         nav.now_ns = lambda: 1_000_000_000
@@ -632,19 +632,19 @@ class MapCheck(unittest.TestCase):
         def header(frame, nanosec):
             return SimpleNamespace(frame_id=frame, stamp=SimpleNamespace(sec=1, nanosec=nanosec))
 
-        def odom(x, nanosec, yaw=0.):
+        def odom(x, nanosec, yaw=0., norm=1.):
             return nav._odom(SimpleNamespace(
                 header=header("odom", nanosec), child_frame_id="base_footprint",
                 pose=SimpleNamespace(pose=SimpleNamespace(
                     position=SimpleNamespace(x=x, y=0., z=0.),
-                    orientation=SimpleNamespace(x=0., y=0., z=math.sin(yaw / 2), w=math.cos(yaw / 2))))))
+                    orientation=SimpleNamespace(x=0., y=0., z=norm * math.sin(yaw / 2), w=norm * math.cos(yaw / 2))))))
 
-        self.assertFalse(odom(0., 1))
+        self.assertFalse(odom(0., 1, norm=0.))
         self.assertIsNone(nav.odom)
         self.assertIn("固定地图", nav.snapshot()[0])
         nav.map_id, nav.mode_at = "map", time.monotonic()
         self.assertIn("/odom", nav.snapshot()[0])
-        self.assertTrue(odom(1., 2, yaw=math.pi / 2))
+        self.assertTrue(odom(0., 2, yaw=math.pi / 2))  # the odometry origin is a place like any other
         nav._tf(SimpleNamespace(transforms=[SimpleNamespace(
             header=header("map", 1), child_frame_id="odom", transform=SimpleNamespace(
                 translation=SimpleNamespace(x=2., y=0., z=0.),
@@ -653,7 +653,7 @@ class MapCheck(unittest.TestCase):
         nav.fixed_at = time.monotonic()
         problem, (x, y, yaw, _) = nav.snapshot()
         self.assertEqual(problem, "")
-        self.assertAlmostEqual(x, 1.)
+        self.assertAlmostEqual(x, 2.)
         self.assertAlmostEqual(y, 0.)
         self.assertAlmostEqual(yaw, -math.pi / 2)
 
