@@ -401,9 +401,12 @@ class UpDown(unittest.TestCase):
         # Traces of a killed program expire. Only then is everything started.
         self.assertTrue(up((False, ["x"], ["Nav2"]), (False, ["x"], []), whole)[0])
         self.assertEqual(launched, self.nav["start"])
-        with self.assertRaisesRegex(ValueError, "无法运行"):
-            up((False, ["导航检查无法运行"], None))
-        self.assertEqual(launched, [])
+        # Unknown is not the same as gone, neither at once nor after some of it was seen.
+        unknown = (False, ["导航检查无法运行"], None)
+        for answers in ((unknown,), (part, unknown), (part, unknown, whole)):
+            with self.assertRaisesRegex(ValueError, "无法运行"):
+                up(*answers)
+            self.assertEqual(launched, [])
 
     def test_down_says_stopped_only_when_nothing_is_left(self):
         def down(*answers):
@@ -669,8 +672,21 @@ class Listen(unittest.TestCase):
     def test_up_keeps_a_running_navigation_session(self):
         cwd = os.getcwd()
         self.addCleanup(os.chdir, cwd)
-        code, log = self.up(busy=True, replies=[session(owned=True)] * 3)
+        code, log = self.up(busy=True, replies=[session(owned=True)] * 4)
         self.assertEqual((code, log["run"], log["popen"]), (0, [], []))
+
+    def test_up_makes_a_running_session_forget_the_last_place(self):
+        cwd = os.getcwd()
+        self.addCleanup(os.chdir, cwd)
+        for name in list(places.read(self.site / "places.toml")["places"]):
+            places.remove_place(self.site / "places.toml", name)
+        old, empty = session(owned=True), session(owned=True, places=())
+        with contextlib.redirect_stdout(io.StringIO()) as output:
+            code, log = self.up(busy=True, replies=[old, old, empty, empty])
+        self.assertEqual((code, log["run"], log["popen"]), (1, [], []))
+        self.assertIn("reload_places", log["asked"])
+        self.assertIn("现在没有能去的地点", output.getvalue())
+        self.assertIn("还没有标过地点", output.getvalue())
 
     def test_up_stops_before_the_session_without_places_or_stack(self):
         (self.site / "places.toml").unlink()

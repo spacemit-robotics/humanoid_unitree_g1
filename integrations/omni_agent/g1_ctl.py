@@ -493,16 +493,21 @@ def stack_up(nav, env, *, probe=None, popen=subprocess.Popen, sleep=time.sleep, 
     probe = probe or nav_probe
     state = STATE / NAV_STATE
     running = any(_alive(item["pid"]) for item in _started(state))
-    ready, problems, parts = probe(nav, env, 3.)
-    if parts is None:
-        raise ValueError("；".join(problems))
+
+    def check():
+        ready, problems, parts = probe(nav, env, 3.)
+        if parts is None:  # nothing may be started next to programs that could not be checked
+            raise ValueError("；".join(problems))
+        return ready, problems, parts
+
+    ready, problems, parts = check()
     if parts and not ready and not running:
         # Started by hand, or a program that was killed and whose traces expire within 20 seconds.
         print(f"导航栈有一部分已经在运行（{'、'.join(parts)}），看它能不能就绪…", flush=True)
         end = clock() + EXPIRE_S
         while parts and not ready and clock() < end:
             sleep(2.)
-            ready, problems, parts = probe(nav, env, 3.)
+            ready, problems, parts = check()
         if parts and not ready:
             print("\n".join("✗ " + problem for problem in problems))
             print("它们不是 nav up 启动的，再启动一份会互相干扰。补上缺的，或者把它们都关掉，再执行 g1-agent nav up")
@@ -617,17 +622,20 @@ def nav_up(site, nav, env, *, probe=None, run=subprocess.run, popen=subprocess.P
     command, session_env = session_command(nav, site, env)  # a bad site must fail before anything starts
     if not stack_up(nav, env, probe=probe, popen=popen, **timing):
         return 1
+    info = session_info(command=ask) if session_busy(STATE / NAV_ROOT) else None
+    if info is not None and navigation_places(info) is not None:
+        # Before the check below, so that a running session also forgets the last place.
+        if not refresh_places(ask=ask):
+            return 1
+        info = session_info(command=ask)
     if problems := places_problems(nav):
         print("\n".join("✗ " + problem for problem in problems))
         print(MARK_PLACE)
         return 1
-    info = session_info(command=ask) if session_busy(STATE / NAV_ROOT) else None
     if info is None or navigation_places(info) is None:
         restart = release_session(run=run, **timing)
         voice_up(nav, restart=restart, run=run, **timing)
         info = session_up(command, session_env, popen=popen, ask=ask, **timing)
-    elif not refresh_places(ask=ask):
-        return 1
     print("\n".join(session_rows(info)))
     if lingering() is False:
         print("- 提示：退出登录后系统会停掉语音服务；要常驻，执行一次 loginctl enable-linger")

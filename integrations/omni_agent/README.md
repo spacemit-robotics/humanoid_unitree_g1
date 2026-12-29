@@ -270,7 +270,7 @@ stop = []  # nav down 额外执行的命令
 
 - 到达：Nav2 报告成功后交还控制权，等三路速度（目标、命令、反馈）归零 0.2 秒，再用交权后新采集的定位核实距离。不核实最终朝向。没有新定位时报告“不确定是否到达”。
 - 停止：速度命令最长有效 150 毫秒，会话退出或断连后机器人自行停下。取消后没有确认停稳时锁存，须重新启动会话。
-- 定位：过期的消息按采集时间丢弃（里程计 0.5 秒、`map → odom` 1 秒、`/localization_pose` 2 秒）。里程计或 `map → odom` 中断超过 1 秒，或者里程计突然跳变，说明定位程序可能重启过：原来的位置作废，授权收回，重新认出位置后再执行 `nav arm`。
+- 定位：有效期从采集时刻算起，过期就不再使用（里程计 0.5 秒、`map → odom` 1 秒、`/localization_pose` 2 秒）。里程计或 `map → odom` 中断超过 1 秒，或者里程计突然跳变，说明定位程序可能重启过：原来的位置作废，授权收回，重新认出位置后再执行 `nav arm`。
 
 ### 在仿真里联调 Nav2
 
@@ -281,7 +281,7 @@ python g1_agent.py --sim --listen --navigation places.toml --text --planner "$MO
 python g1_agent.py --sim --arm-navigation  # 另一个终端
 ```
 
-ROS Humble 使用 Python 3.10，而 Omni Agent 需要 3.11。此时用 Humble 的 Python 启动，并追加 `--agent-python` 指向装好 Omni Agent 的解释器。前者需要 `pip install 'aiohttp>=3.9,<4' tomli 'async-timeout>=4'`。
+Ubuntu 22.04 的 ROS Humble 使用 Python 3.10，而 Omni Agent 需要 3.11。此时用 Humble 的 Python 启动，并追加 `--agent-python` 指向装好 Omni Agent 的解释器。前者需要 `pip install 'aiohttp>=3.9,<4' tomli 'async-timeout>=4'`。导航板 Bianbu 4 的 ROS Humble 使用系统自带的 Python 3.14，与 `g1-agent` 相同，不需要这一步。
 
 ## 快脑、慢脑和语音
 

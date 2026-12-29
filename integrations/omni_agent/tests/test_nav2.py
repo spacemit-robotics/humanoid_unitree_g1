@@ -26,6 +26,23 @@ def pose_at(x, y):
     return SimpleNamespace(pose=SimpleNamespace(position=SimpleNamespace(x=x, y=y, z=0.)))
 
 
+class MapRequest:
+    """One question about the RTAB-Map mode. The test answers it whenever it likes."""
+
+    def __init__(self, request):
+        self.values = None
+
+    def add_done_callback(self, callback):
+        self.callback = callback
+
+    def answer(self, *values):
+        self.values = [SimpleNamespace(type=4, string_value=str(value)) for value in values]
+        self.callback(self)
+
+    def result(self):
+        return SimpleNamespace(values=self.values) if self.values else None
+
+
 class MapTest(unittest.TestCase):
     def test_goal_accepted_after_stop_is_canceled_once(self):
         nav = Nav2.__new__(Nav2)
@@ -270,6 +287,30 @@ class MapTest(unittest.TestCase):
         tf(4.4, 8.)
         self.assertEqual((x(), nav.outages), (9.2, 0))
 
+    def test_a_delay_before_arrival_counts_towards_the_age(self):
+        def position(odom_age, tf_age, silence):
+            nav = self._map_nav([10_000_000_000])
+            nav.fixed_at = time.monotonic()
+
+            def header(frame, age):
+                return SimpleNamespace(frame_id=frame, stamp=SimpleNamespace(sec=9, nanosec=round((1. - age) * 1e9)))
+
+            nav._odom(SimpleNamespace(header=header("odom", odom_age), child_frame_id="base_footprint",
+                                      pose=pose_at(1., 0.)))
+            nav._tf(SimpleNamespace(transforms=[SimpleNamespace(
+                header=header("map", tf_age), child_frame_id="odom", transform=SimpleNamespace(
+                    translation=SimpleNamespace(x=0., y=0., z=0.),
+                    rotation=SimpleNamespace(x=0., y=0., z=0., w=1.)))]))
+            return nav._position(time.monotonic() + silence)
+
+        self.assertIsNotNone(position(.4, .4, 0.))
+        self.assertIsNone(position(.4, .1, .3))
+        self.assertIsNone(position(.01, .8, .3))
+        # The body repeats the odometry check on this time later.
+        self.assertAlmostEqual(time.monotonic() - position(.4, .1, 0.)[2], .4, delta=.05)
+        # A publisher whose clock runs ahead gains no extra time.
+        self.assertIsNone(position(-.4, .1, .6))
+
     def test_delayed_sources_cannot_refresh_localization_or_travel_budget(self):
         clock = [0]
         nav = self._map_nav(clock)
@@ -387,38 +428,46 @@ class MapCheck(unittest.TestCase):
         nav = kind.__new__(kind)
         self.requests, self.warnings = [], []
         nav.node = SimpleNamespace(get_logger=lambda: SimpleNamespace(warning=self.warnings.append))
-        nav.params = SimpleNamespace(service_is_ready=lambda: True, call_async=lambda request: SimpleNamespace(
-            add_done_callback=self.requests.append))
+        self.dropped = []
+
+        def call(request):
+            self.requests.append(MapRequest(request))
+            return self.requests[-1]
+
+        nav.params = SimpleNamespace(service_is_ready=lambda: True, call_async=call,
+                                     remove_pending_request=self.dropped.append)
         nav._map_request = lambda: None
         nav._clear()
         return nav
 
     @staticmethod
-    def reply(incremental, path=""):
-        return SimpleNamespace(result=lambda: SimpleNamespace(values=[
-            SimpleNamespace(type=4, string_value=incremental), SimpleNamespace(type=4, string_value=str(path))]))
+    def database(folder):
+        path = Path(folder) / "map.db"
+        db = sqlite3.connect(path)
+        db.execute("CREATE TABLE Node(id,stamp,time_enter)")
+        db.execute("INSERT INTO Node VALUES (1,2.0,'sim')")
+        db.commit()
+        db.close()
+        return path
 
     def test_lost_reply_keeps_the_confirmation_until_it_expires(self):
         with tempfile.TemporaryDirectory() as folder:
-            path = Path(folder) / "map.db"
-            db = sqlite3.connect(path)
-            db.execute("CREATE TABLE Node(id,stamp,time_enter)")
-            db.execute("INSERT INTO Node VALUES (1,2.0,'sim')")
-            db.commit()
-            db.close()
+            path = self.database(folder)
             nav = self.observer()
             nav._query_map()
-            self.requests[0](self.reply("false", path))
+            self.requests[0].answer("false", path)
             confirmed, now = nav.map_id, time.monotonic()
             self.assertEqual(confirmed, map_identity(path))
             self.assertEqual(nav.map_problem(now), "")
             nav.fixed_at = now
-            nav._map_result(SimpleNamespace(result=lambda: None))
+            nav._query_map()
+            self.requests[1].answer()
             self.assertEqual((nav.map_id, nav.fixed_at), (confirmed, now))
             self.assertEqual(len(self.warnings), 1)
             self.assertIn("固定地图", nav.map_problem(now + 60.))
             # A real answer that RTAB-Map is mapping withdraws the map at once.
-            nav._map_result(self.reply("true", path))
+            nav._query_map()
+            self.requests[2].answer("true", path)
             self.assertEqual((nav.map_id, nav.fixed_at), ("", None))
             self.assertIn("固定地图", nav.map_problem(time.monotonic()))
 
@@ -430,7 +479,24 @@ class MapCheck(unittest.TestCase):
         nav.ask_at -= MAP_ASK_TIMEOUT + 1.
         nav._query_map()
         self.assertEqual(len(self.requests), 2)
+        self.assertEqual(self.dropped, self.requests[:1])
         self.assertIn("未回复", self.warnings[0])
+
+    def test_an_answer_that_was_given_up_on_cannot_confirm_the_map(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = self.database(folder)
+            nav = self.observer()
+            nav._query_map()
+            nav.ask_at -= MAP_ASK_TIMEOUT + 1.
+            nav._query_map()
+            late, current = self.requests
+            late.answer("false", path)
+            self.assertEqual(nav.map_id, "")
+            nav._query_map()
+            self.assertEqual(len(self.requests), 2)  # the current request still waits for its own answer
+            current.answer("true", path)
+            late.answer("false", path)
+            self.assertIn("固定地图", nav.map_problem(time.monotonic()))
 
     def test_place_sensor_adds_heading_and_skips_uninitialized_odometry(self):
         nav = self.observer(Sensor)

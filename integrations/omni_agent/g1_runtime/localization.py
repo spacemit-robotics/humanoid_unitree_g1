@@ -76,7 +76,7 @@ class Localization:
         self.fixed_at = None  # monotonic time of the last accepted localization pose
         self.travel, self.travel_anchor = 0., None  # odometry distance since that pose
         self.map_id, self.mode_at = "", -math.inf
-        self.asking, self.ask_at = False, 0.
+        self.asked, self.ask_at = None, 0.  # the map request waiting for an answer
 
     def now_ns(self):
         """ROS clock, so source ages follow /clock when use_sim_time is set."""
@@ -85,6 +85,10 @@ class Localization:
     @staticmethod
     def _stamp_ns(header):
         return header.stamp.sec * 1_000_000_000 + header.stamp.nanosec
+
+    def _taken_at(self, header):
+        """Monotonic time a sample was taken. The delay before it arrived counts towards its age."""
+        return time.monotonic() - max(0., (self.now_ns() - self._stamp_ns(header)) / 1e9)
 
     def _fresh(self, key, header):
         age = self.now_ns() - self._stamp_ns(header)
@@ -132,7 +136,7 @@ class Localization:
                     if step >= TRAVEL_STEP_M:
                         self.travel += step
                         self.travel_anchor = (p.x, p.y)
-            self.odom = p.x, p.y, time.monotonic()
+            self.odom = p.x, p.y, self._taken_at(msg.header)
             self.odom_ns = self._stamp_ns(msg.header)
             return True
         return False
@@ -148,7 +152,7 @@ class Localization:
                     self.transform = None
                     continue
                 yaw = math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y**2 + q.z**2))
-                self.transform = p.x, p.y, yaw, time.monotonic()
+                self.transform = p.x, p.y, yaw, self._taken_at(tr.header)
 
     def _fix(self, msg):
         p = msg.pose.pose.position
@@ -175,16 +179,19 @@ class Localization:
         return dx + c * x - s * y, dy + s * x + c * y, at
 
     def _query_map(self):
-        if self.asking and time.monotonic() - self.ask_at > MAP_ASK_TIMEOUT:
+        if self.asked and time.monotonic() - self.ask_at > MAP_ASK_TIMEOUT:
             # A dropped parameter request must not block every later map check.
             self.node.get_logger().warning(f"RTAB-Map 参数服务 {MAP_ASK_TIMEOUT:.0f} s 未回复，重新询问")
-            self.asking = False
-        if not self.asking and self.params.service_is_ready():
-            self.asking, self.ask_at = True, time.monotonic()
-            self.params.call_async(self._map_request()).add_done_callback(self._map_result)
+            self.params.remove_pending_request(self.asked)
+            self.asked = None
+        if not self.asked and self.params.service_is_ready():
+            self.asked, self.ask_at = self.params.call_async(self._map_request()), time.monotonic()
+            self.asked.add_done_callback(self._map_result)
 
     def _map_result(self, future):
-        self.asking = False
+        if future is not self.asked:
+            return  # given up on; RTAB-Map may have changed its mode since
+        self.asked = None
         try:
             opened = localization_database(future.result())
             identity = map_identity(opened) if opened else ""
