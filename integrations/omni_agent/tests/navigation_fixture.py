@@ -26,8 +26,10 @@ class SimulatedNavigation:
         self.outages = 0
         self.pose_ns = None  # fixed source stamp of the pose observation when set
 
-    def start(self, goal, pose, map_id):
+    def start(self, goal, pose, map_id, outages):
         assert map_id == self.map_id
+        if why := self.snapshot().restarted(outages):
+            raise Rejected(why)
         self.goal = goal
         self.starts.append((goal, pose))
         self.state = "running"

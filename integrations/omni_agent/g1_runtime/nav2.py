@@ -74,12 +74,13 @@ class Nav2(Localization):
         with self.lock:
             return self.state
 
-    def start(self, goal, pose, map_id):
+    def start(self, goal, pose, map_id, outages):
+        """Queue a goal. It is sent only while the localization is still the authorized one, see Snapshot.restarted."""
         with self.lock:
-            if why := self.state.issue(map_id):
+            if why := self.state.issue(map_id) or self.state.restarted(outages):
                 raise Rejected(why)
             self.state = replace(self.state, goal=goal, state="sending", sample=None)
-            self.request = (goal, pose, map_id)
+            self.request = (goal, pose, map_id, outages)
 
     def cancel(self, goal):
         with self.lock:
@@ -126,12 +127,12 @@ class Nav2(Localization):
         if self.snapshot().goal == goal:
             self.feedback_at = time.monotonic()
 
-    def _send(self, goal, target, map_id):
+    def _send(self, goal, target, map_id, outages):
         snap = self.snapshot()
         if snap.state == "canceling":
             self._finish(goal, "canceled")
             return
-        if snap.issue(map_id, goal):
+        if snap.issue(map_id, goal) or snap.restarted(outages):
             self._finish(goal, "rejected")
             return
         x, y, yaw = target

@@ -141,6 +141,10 @@ class Snapshot:
             return "存在未结束的导航目标"
         return ""
 
+    def restarted(self, outages):
+        """Why an authorization given at this outage count does not cover the localization any more, or ""."""
+        return "定位中断过" if self.outages != outages else ""
+
 
 def unverified(name):
     return dict(effects=[dict(effect=descriptor(name)["expected_effects"][0], verdict="unverified", evidence=[])])
@@ -271,10 +275,6 @@ class NavigationBody(Body):
             return f"导航授权已收回：{self.withdrawn}，要操作员重新授权"
         return "还没有授权导航，要操作员授权"
 
-    def _restarted(self, snap):
-        """Why the operator's authorization does not cover the localization in this snapshot, or ""."""
-        return "定位中断过" if snap.outages != self.outages else ""
-
     def _interruption(self):
         """Why navigation must stop although our authority revision still holds, or ""."""
         if self.closing:
@@ -371,7 +371,7 @@ class NavigationBody(Body):
         ttl = min(COMMAND_AGE, self.cfg.velocity_ttl_s, self.deadline - now)
         if (sample and sample.goal == self.goal == snap.goal and snap.state == "running"
                 and not self.issue() and not snap.issue(self.cfg.map_id, self.goal)
-                and not self._restarted(snap) and vector(sample.axes)
+                and not snap.restarted(self.outages) and vector(sample.axes)
                 and 0 <= now - sample.at < self.cfg.velocity_ttl_s):
             ttl = min(ttl, self.cfg.velocity_ttl_s - (now - sample.at))
             if ttl >= MIN_COMMAND:
@@ -392,17 +392,13 @@ class NavigationBody(Body):
                 or not self.resting or not self.available(CAPABILITY)):
             self.disarm()
             return
-        if why := self._restarted(self.nav.snapshot()):  # while control was being acquired
-            self.cancel("blocked")
-            self.disarm(why)
-            return
         self.last_renew = time.monotonic()
         goal = uuid.uuid4().hex
         try:
-            self.nav.start(goal, self.cfg.places[self.active["args"]["place"]], self.cfg.map_id)
-        except Rejected:
+            self.nav.start(goal, self.cfg.places[self.active["args"]["place"]], self.cfg.map_id, self.outages)
+        except Rejected as why:
             self.cancel("blocked")
-            self.disarm()
+            self.disarm(str(why))
             return
         self.goal = goal
         self.phase("running")
@@ -416,7 +412,7 @@ class NavigationBody(Body):
             if self.authorized and not self.performing:
                 if self.manual or not self._same_authority():
                     self.disarm()
-                elif why := self._restarted(self.nav.snapshot()) or self._interruption():
+                elif why := self.nav.snapshot().restarted(self.outages) or self._interruption():
                     if self.active:
                         self.cancel("blocked")
                     self.disarm(why)

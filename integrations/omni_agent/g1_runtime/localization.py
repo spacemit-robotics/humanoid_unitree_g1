@@ -104,11 +104,15 @@ class Localization:
         self.stamps[key] = ns
         return True
 
-    def _forget_fix(self):
-        """The robot has to be recognized again, and an authorization that relied on the old fix ends."""
-        self.fixed_at, self.travel, self.travel_anchor = None, 0., None
+    def _forget_fix(self, ns):
+        """Start over at stamp ns: a pose or transform sampled before it may belong to another origin or map.
+
+        The robot has to be recognized again, and an authorization that relied on the old fix ends.
+        """
+        self.fixed_at, self.travel, self.travel_anchor, self.transform = None, 0., None, None
         self.steps.clear()
         self.outages += 1
+        self.outage_ns = max(ns, self.outage_ns)
 
     def _continues(self, key, header, xy=(0., 0.)):
         """Follow a source through every message, late ones included, and drop the fix when it may have restarted."""
@@ -118,8 +122,7 @@ class Localization:
         self.heard[key] = ns, xy
         if last and (ns - last[0] > OUTAGE_NS
                      or math.dist(xy, last[1]) > JUMP_M + JUMP_M_S * (ns - last[0]) / 1e9):
-            self._forget_fix()
-            self.outage_ns = ns
+            self._forget_fix(ns)
 
     def _odom(self, msg):
         """Return whether the sample was accepted."""
@@ -149,7 +152,8 @@ class Localization:
             if tr.header.frame_id.strip("/") != "map" or tr.child_frame_id.strip("/") != "odom":
                 continue
             self._continues("tf", tr.header)
-            if self._fresh("tf", tr.header) and self._advances("tf", tr.header):
+            if (self._stamp_ns(tr.header) >= self.outage_ns
+                    and self._fresh("tf", tr.header) and self._advances("tf", tr.header)):
                 p, q = tr.transform.translation, tr.transform.rotation
                 if not .9 <= math.hypot(q.x, q.y, q.z, q.w) <= 1.1:
                     self.transform = None
@@ -161,7 +165,7 @@ class Localization:
         p = msg.pose.pose.position
         if (msg.header.frame_id.strip("/") == "map" and vector((p.x, p.y, p.z))
                 and localized_pose(msg.pose.covariance, self.max_pose_variance)
-                and self._stamp_ns(msg.header) >= self.outage_ns  # an older image was matched in the old origin
+                and self._stamp_ns(msg.header) >= self.outage_ns  # an older image was matched in the old origin or map
                 and self._fresh("fix", msg.header) and self._advances("fix", msg.header)):
             self.fixed_at = time.monotonic()
             # The robot kept walking between the image and the arrival of the pose found in it.
@@ -208,7 +212,7 @@ class Localization:
             self.node.get_logger().warning(f"地图核对失败 {exc}")
             return
         if identity != self.map_id:
-            self._forget_fix()
+            self._forget_fix(self.now_ns())
         self.map_id, self.mode_at = identity, time.monotonic()
 
     def map_problem(self, now):

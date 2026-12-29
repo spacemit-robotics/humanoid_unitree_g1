@@ -3,6 +3,7 @@
 """Run only in an isolated ROS_DOMAIN_ID with no real hardware or other navigation nodes."""
 
 import asyncio
+from dataclasses import replace
 from importlib.util import find_spec
 import math
 import os
@@ -387,8 +388,12 @@ class MapTest(unittest.TestCase):
                                                        rotation=SimpleNamespace(x=0., y=0., z=0., w=1.)))
         nav._tf(SimpleNamespace(transforms=[tr]))
         self.assertEqual(nav.stamps, stamps)
-        # A fresh fix at the current source time is still accepted and resets the travel budget.
+        # After that gap a new fix is not combined with the transform from before it.
         fix(30)
+        self.assertIsNone(nav._position(time.monotonic()))
+        odom(31, 1.2)
+        tf(31)
+        fix(31)
         self.assertNotEqual(nav.fixed_at, fixed_at)
         self.assertEqual(nav.travel, 0.)
         self.assertIsNotNone(nav._position(time.monotonic()))
@@ -483,6 +488,7 @@ class MapCheck(unittest.TestCase):
         nav.params = SimpleNamespace(service_is_ready=lambda: True, call_async=call,
                                      remove_pending_request=self.dropped.append)
         nav._map_request = lambda: None
+        nav.now_ns = time.time_ns
         nav._clear()
         return nav
 
@@ -551,6 +557,72 @@ class MapCheck(unittest.TestCase):
             nav._query_map()
             self.requests[3].answer("false", path)
             self.assertEqual(nav.map_problem(time.monotonic()), "")
+
+    def test_another_map_needs_a_pose_and_transform_sampled_after_the_switch(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = self.database(folder)
+            nav = self.observer()
+            nav.max_pose_variance, nav.dead_reckoning_m = 1., 5.
+            clock = [10_000]
+            nav.now_ns = lambda: clock[0] * 1_000_000
+
+            def header(frame, ms):
+                return SimpleNamespace(frame_id=frame, stamp=SimpleNamespace(
+                    sec=ms // 1000, nanosec=ms % 1000 * 1_000_000))
+
+            def confirm(incremental):
+                nav._query_map()
+                self.requests[-1].answer(incremental, path)
+
+            def tf(ms):
+                nav._tf(SimpleNamespace(transforms=[SimpleNamespace(
+                    header=header("map", ms), child_frame_id="odom", transform=SimpleNamespace(
+                        translation=SimpleNamespace(x=2., y=0., z=0.),
+                        rotation=SimpleNamespace(x=0., y=0., z=0., w=1.)))]))
+
+            def fix(ms):
+                nav._fix(SimpleNamespace(header=header("map", ms), pose=SimpleNamespace(
+                    covariance=[.01] * 36, pose=pose_at(0., 0.).pose)))
+
+            def localized():
+                return nav._position(time.monotonic()) is not None
+
+            confirm("false")
+            for ms in (10_100, 11_000):
+                clock[0] = ms
+                nav._odom(SimpleNamespace(header=header("odom", ms), child_frame_id="base_footprint",
+                                          pose=pose_at(1., 0.)))
+                tf(ms)
+                if ms == 10_100:
+                    fix(ms)
+                self.assertTrue(localized())
+            clock[0] = 11_040
+            confirm("true")
+            confirm("false")
+            clock[0] = 11_100
+            fix(10_200)
+            tf(11_020)
+            self.assertEqual((nav.fixed_at, nav.transform), (None, None))
+            fix(11_050)
+            self.assertFalse(localized())
+            tf(11_050)
+            self.assertTrue(localized())
+
+    def test_a_queued_goal_is_not_sent_for_a_localization_that_restarted(self):
+        def send(outages):
+            nav, sent = Nav2.__new__(Nav2), []
+            nav.lock, nav.request, nav.handle = threading.Lock(), None, None
+            nav.state = Snapshot(time.monotonic(), map_id="map", pose=(0., 0., time.monotonic()),
+                                 valid_until=time.monotonic() + 5., outages=1)
+            nav._goal = nav._uuid = MagicMock()
+            nav.client = SimpleNamespace(send_goal_async=lambda *args, **kwargs: sent.append(args) or MagicMock())
+            nav.start("ab" * 16, (1., 0., 0.), "map", 1)
+            nav.state = replace(nav.state, outages=outages)
+            nav._send(*nav.request)
+            return len(sent), nav.state.state
+
+        self.assertEqual(send(1), (1, "sending"))
+        self.assertEqual(send(2), (0, "rejected"))
 
     def test_place_sensor_adds_heading_and_skips_uninitialized_odometry(self):
         nav = self.observer(Sensor)
