@@ -13,6 +13,7 @@ import threading
 import time
 from types import SimpleNamespace
 import unittest
+from unittest.mock import MagicMock, patch
 
 from g1_runtime.localization import MAP_ASK_TIMEOUT, Localization, localized_pose, map_identity
 from g1_runtime.nav2 import Nav2
@@ -311,6 +312,26 @@ class MapTest(unittest.TestCase):
         # A publisher whose clock runs ahead gains no extra time.
         self.assertIsNone(position(-.4, .1, .6))
 
+    def test_a_snapshot_expires_with_its_first_input_even_when_navigation_stalls(self):
+        def issue(stall, odom=0., tf=0., mode=0.):
+            now = time.monotonic()
+            nav = self._map_nav([10_000_000_000])
+            nav.lock, nav.request, nav.handle, nav.canceling = threading.Lock(), None, None, None
+            nav.state, nav.velocity = Snapshot(0.), MagicMock()
+            nav.velocity.handle.take_message.return_value = None
+            nav._graph_problem = lambda now: ""
+            nav.odom, nav.odom_ns = (1., 0., now - odom), 10_000_000_000
+            nav.transform, nav.fixed_at = (0., 0., 0., now - tf), now
+            nav.map_id, nav.mode_at = "map", now - mode
+            nav._tick()
+            self.assertEqual(nav.snapshot().issue("map"), "")
+            with patch("g1_runtime.navigation.time", SimpleNamespace(monotonic=lambda: now + stall)):
+                return nav.snapshot().issue("map")
+
+        self.assertEqual(issue(.3), "")
+        for late in (dict(odom=.4), dict(tf=.9), dict(mode=4.9)):
+            self.assertIn("过期", issue(.3, **late), late)
+
     def test_delayed_sources_cannot_refresh_localization_or_travel_budget(self):
         clock = [0]
         nav = self._map_nav(clock)
@@ -497,6 +518,14 @@ class MapCheck(unittest.TestCase):
             current.answer("true", path)
             late.answer("false", path)
             self.assertIn("固定地图", nav.map_problem(time.monotonic()))
+            # Late is late, also when the answer comes just before the timer would have given up.
+            nav._query_map()
+            nav.ask_at -= MAP_ASK_TIMEOUT + .2
+            self.requests[2].answer("false", path)
+            self.assertEqual(nav.map_id, "")
+            nav._query_map()
+            self.requests[3].answer("false", path)
+            self.assertEqual(nav.map_problem(time.monotonic()), "")
 
     def test_place_sensor_adds_heading_and_skips_uninitialized_odometry(self):
         nav = self.observer(Sensor)

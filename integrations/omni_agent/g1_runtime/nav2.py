@@ -201,6 +201,7 @@ class Nav2(Localization):
         with self.lock:
             pose = self._position(now)
             self.state = replace(self.state, at=now, pose=pose, pose_ns=self.odom_ns if pose else 0,
+                                 valid_until=self._valid_until() if pose else -math.inf,
                                  problem=issue, map_id=self.map_id, outages=self.outages)
             item, self.request = self.request, None
         if item:

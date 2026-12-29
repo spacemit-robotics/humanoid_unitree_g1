@@ -113,6 +113,7 @@ class Snapshot:
     state: str = "idle"
     sample: Velocity | None = None
     pose_ns: int = 0  # source stamp of the pose observation (ROS clock nanoseconds)
+    valid_until: float = -math.inf  # monotonic time odometry, map -> odom or the map confirmation expires
     outages: int = 0  # how often the localization had to start over
 
     @property
@@ -129,7 +130,7 @@ class Snapshot:
             return self.problem
         if self.map_id != map_id:
             return "地点与当前地图不匹配"
-        if not vector(self.pose) or not 0 <= now - self.pose[2] <= .5:
+        if not vector(self.pose) or not self.pose[2] <= now <= self.valid_until:
             return "定位不可用或已过期"
         if self.pending and (goal is None or self.goal != goal):
             return "存在未结束的导航目标"

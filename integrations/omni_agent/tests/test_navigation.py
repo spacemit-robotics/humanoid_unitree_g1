@@ -65,6 +65,17 @@ class NavigationTests(unittest.IsolatedAsyncioTestCase):
             await asyncio.sleep(.02)
         self.fail("navigation did not settle")
 
+    async def test_no_velocity_once_any_part_of_the_localization_expired(self):
+        await self.start()
+        await self.body.forward()
+        self.assertEqual(self.op.speeds[-1], (.2, 0., 0.))
+        # The snapshot and its odometry are fresh, but map -> odom or the map confirmation is not.
+        self.nav.valid_until = time.monotonic() - .01
+        await self.body.forward()
+        self.assertEqual(self.op.speeds[-1], (0., 0., 0.))
+        await self.body.poll()
+        self.assertFalse(self.body.authorized)
+
     async def test_no_implicit_permission(self):
         with self.assertRaisesRegex(Refusal, "stop_latched"):
             await self.send("lease.acquire")

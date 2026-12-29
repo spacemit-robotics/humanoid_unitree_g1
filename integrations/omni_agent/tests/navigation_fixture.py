@@ -20,6 +20,7 @@ class SimulatedNavigation:
         self.map_id = "test-map"
         self.xy = (0.0, 0.0)
         self.age = 0
+        self.valid_until = None  # fixed time the localization expires when set
         self.auto_cancel = True
         self.sample = None
         self.outages = 0
@@ -43,13 +44,14 @@ class SimulatedNavigation:
 
     def snapshot(self):
         now = time.monotonic()
+        valid_until = now - self.age + .5 if self.valid_until is None else self.valid_until
         if self.xy is None:
             pose, pose_ns = None, 0
         else:
             pose = (*self.xy, now - self.age)
             pose_ns = self.pose_ns if self.pose_ns is not None else time.monotonic_ns() - int(self.age * 1e9)
         return Snapshot(now, self.problem, self.map_id, pose, self.foreign, self.goal, self.state, self.sample,
-                        pose_ns=pose_ns, outages=self.outages)
+                        pose_ns=pose_ns, valid_until=valid_until, outages=self.outages)
 
     def move(self, *axes):
         self.sample = Velocity(self.goal, time.monotonic(), axes)

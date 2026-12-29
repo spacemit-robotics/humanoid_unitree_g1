@@ -173,10 +173,15 @@ class Localization:
             return None
         x, y, at = self.odom
         dx, dy, yaw, stamp = self.transform
-        if now - stamp > 1. or now - at > .5:
+        if now - stamp > MAX_AGE_NS["tf"] / 1e9 or now - at > MAX_AGE_NS["odom"] / 1e9:
             return None
         c, s = math.cos(yaw), math.sin(yaw)
         return dx + c * x - s * y, dy + s * x + c * y, at
+
+    def _valid_until(self):
+        """Monotonic time the first input of the current position expires, for whoever keeps the position."""
+        return min(self.odom[2] + MAX_AGE_NS["odom"] / 1e9, self.transform[3] + MAX_AGE_NS["tf"] / 1e9,
+                   self.mode_at + MAP_FRESH_S)
 
     def _query_map(self):
         if self.asked and time.monotonic() - self.ask_at > MAP_ASK_TIMEOUT:
@@ -189,8 +194,8 @@ class Localization:
             self.asked.add_done_callback(self._map_result)
 
     def _map_result(self, future):
-        if future is not self.asked:
-            return  # given up on; RTAB-Map may have changed its mode since
+        if future is not self.asked or time.monotonic() - self.ask_at > MAP_ASK_TIMEOUT:
+            return  # too late: RTAB-Map may have changed its mode since, and the timer asks again
         self.asked = None
         try:
             opened = localization_database(future.result())
