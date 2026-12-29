@@ -1,0 +1,36 @@
+#!/bin/sh
+# Copyright (C) 2026 SpacemiT (Hangzhou) Technology Co. Ltd.
+# SPDX-License-Identifier: Apache-2.0
+# G1 convenience command. `g1-agent setup` creates the Python environment that the others run in and
+# records it in ~/.config/g1-agent/env, so daily commands need no exports.
+set -e
+
+root=$(dirname "$(dirname "$(readlink -f "$0")")")
+here="$root/share/humanoid_unitree_g1/omni_agent"
+[ -f "$here/g1_ctl.py" ] || here="$root/integrations/omni_agent"
+if [ ! -f "$here/g1_ctl.py" ]; then
+    echo "找不到 omni_agent 目录，请使用完整仓库或已安装的副本" >&2
+    exit 1
+fi
+# A non-login shell has no user bus address, and systemctl --user needs one.
+if [ -z "${XDG_RUNTIME_DIR:-}" ] && [ -d "/run/user/$(id -u)" ]; then
+    export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+fi
+if [ "${1:-}" = setup ]; then
+    shift
+    exec python3 "$here/g1_setup.py" "$@"
+fi
+
+explicit=${G1_AGENT_PYTHON:-}
+site_env="${G1_AGENT_SITE:-$HOME/.config/g1-agent}/env"
+if [ -f "$site_env" ]; then
+    set -a
+    . "$site_env"
+    set +a
+fi
+python=${explicit:-${G1_AGENT_PYTHON:-python3}}
+if ! "$python" -c 'import omni_agent' 2>/dev/null; then
+    echo "还没有配置，请先执行 g1-agent setup" >&2
+    exit 1
+fi
+exec "$python" "$here/g1_ctl.py" "$@"

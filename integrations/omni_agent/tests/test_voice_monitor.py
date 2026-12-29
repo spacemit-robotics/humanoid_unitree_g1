@@ -155,6 +155,7 @@ class SiteProfiles(unittest.TestCase):
             g1_site.validate(self.draft, "/opt/bin/voicekitd", "remote")
         secret.chmod(0o600)
         with patch.object(g1_site, "wake_ack"), patch.object(g1_site.subprocess, "run") as run:
+            run.return_value.returncode = 0
             for prepare in (True, False):
                 g1_site.validate(self.draft, "/opt/bin/voicekitd", "remote", prepare)
                 calls = run.call_args_list

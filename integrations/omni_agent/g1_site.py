@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Copyright (C) 2026 SpacemiT (Hangzhou) Technology Co. Ltd.
 # SPDX-License-Identifier: Apache-2.0
-"""Stage and validate G1 user services. Never start a daemon or request motion."""
+"""Stage and validate G1 user services, and optionally enable them. Never request motion."""
 
 import argparse
 import hashlib
@@ -118,9 +118,10 @@ def check_planner(folder, site):
     from omni_agent.config import read_env
 
     model = site.get("planner", {}).get("model")
-    if not model or model.get("base_url") != "https://api.deepseek.com":
-        return os.environ.copy()
     path = folder.parent / "secrets.env"
+    # Other services may still take their key from the environment instead.
+    if not model or model.get("base_url") != "https://api.deepseek.com" and not path.exists():
+        return os.environ.copy()
     info = path.lstat()
     if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
         raise ValueError("secrets.env 必须是当前用户的私有普通文件（0600）")
@@ -158,8 +159,10 @@ def validate(folder, daemon, source, prepare=False):
         cfg = Path(temporary) / "robot.toml"
         cfg.write_text(content)
         build_core(Path(temporary))
-        subprocess.run([sys.executable, "-m", "omni_agent", "--root", temporary, "check", "--config", cfg],
-                       check=True, env=env)
+        result = subprocess.run([sys.executable, "-m", "omni_agent", "--root", temporary, "check", "--config", cfg],
+                                env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        if result.returncode:
+            raise ValueError(f"配置检查没有通过：{result.stdout.strip()}")
     ack = voice["audio"].get("wake_ack")
     if ack:
         if Path(ack["file"]) != folder.parent / "im_here.wav":
@@ -190,18 +193,21 @@ KillMode=mixed
 TimeoutStopSec=16
 Environment=PYTHONDONTWRITEBYTECODE=1
 """
+    # VoiceKit and the local ASR stay resident: stopping the control session to run
+    # a navigation session must not interrupt the voice front end.
     voice = f"""[Unit]
 Description=G1 VoiceKit
-PartOf=g1-agent.service
 {common}ExecStart={daemon} --config {current}/voicekit.json
 """
+    connection = site / "connection.json"
+    connect = f" --connection {connection}" if connection.is_file() else ""
     agent = f"""[Unit]
 Description=G1 conversation (motion requires local handover)
 Wants=g1-agent-voice.service
 After=g1-agent-voice.service
 {common}EnvironmentFile=-{site}/secrets.env
 ExecStart={python} {HERE}/g1_agent.py --real --listen --stop-source {source} \\
-    --config {current}/robot.toml --body {current}/body.json --voice-socket %t/g1-voicekit/voice.sock
+    --config {current}/robot.toml --body {current}/body.json --voice-socket %t/g1-voicekit/voice.sock{connect}
 [Install]
 WantedBy=default.target
 """
@@ -210,7 +216,6 @@ WantedBy=default.target
         launcher = Path(daemon).with_name("spacemit-asr-qwen3")
         rendered["g1-agent-asr.service"] = f"""[Unit]
 Description=G1 local Qwen3-ASR 0.6B
-PartOf=g1-agent.service
 ConditionPathExists={current}/qwen3-asr.json
 StartLimitIntervalSec=90
 StartLimitBurst=4
@@ -255,7 +260,7 @@ def activate(site, release):
     link(site, "current", release)
 
 
-def install(site, daemon, source, usb_audio=None, *, previous=None):
+def install(site, daemon, source, usb_audio=None, *, previous=None, refresh=False):
     # Keep the systemd link stable. Its dependencies and environment follow current.
     drop_in = site / ASR_DROP_IN
     target = Path("current") / ASR_DROP_IN
@@ -272,7 +277,10 @@ def install(site, daemon, source, usb_audio=None, *, previous=None):
         qwen3 = local_qwen(stage)
         rendered = units(site, daemon, source, usb_audio, qwen3=qwen3)
         for name, text in rendered.items():
-            if (site / name).exists() and (site / name).read_text() != text:
+            existing = site / name
+            if existing.is_symlink():
+                raise ValueError(f"服务定义不应为链接，请先核对 {name}")
+            if existing.exists() and existing.read_text() != text and not refresh:
                 raise ValueError(f"已有不同服务定义，请先核对 {name}")
         (stage / ASR_DROP_IN).write_text(LOCAL_ASR if qwen3 else "[Service]\nUnsetEnvironment=LLM_API_KEY\n")
         if qwen3:
@@ -288,13 +296,23 @@ def install(site, daemon, source, usb_audio=None, *, previous=None):
         else:
             release = site / ("release-" + stage.name)
             stage.rename(release)
+    updated = []
     for name, text in rendered.items():
-        if not (site / name).exists():
-            with (site / name).open("x") as unit:
+        unit_path = site / name
+        if not unit_path.exists():
+            with unit_path.open("x") as unit:
                 unit.write(text)
+        elif refresh and unit_path.read_text() != text:
+            with tempfile.TemporaryDirectory(dir=site) as tmp:
+                candidate = Path(tmp) / name
+                candidate.write_text(text)
+                candidate.replace(unit_path)
+            updated.append(name)
     if not drop_in.is_symlink():
         link(site, ASR_DROP_IN, target)
     activate(site, release)
+    if updated:
+        print("已更新服务定义：" + " ".join(updated) + "，请重新加载用户服务定义")
     if qwen3:
         print(f"已生成 {site}/g1-agent-asr.service 和 g1-qwen3-asr.conf，请按说明链接并加载")
     if usb_audio:
@@ -302,11 +320,65 @@ def install(site, daemon, source, usb_audio=None, *, previous=None):
     print(f"已切换配置至 {release}，请重新加载用户服务定义（systemctl --user daemon-reload），未启用或重启服务")
 
 
+UNITS = ("g1-agent.service", "g1-agent-voice.service", "g1-agent-asr.service")
+
+
+def link_unit(directory, name, target):
+    """Link one file into a systemd directory without replacing a different one."""
+    path = directory / name
+    directory.mkdir(parents=True, exist_ok=True)
+    if path.is_symlink():
+        if path.readlink() != target:
+            raise ValueError(f"已有不同链接，请先核对 {path}")
+        return False
+    if path.exists():
+        raise ValueError(f"已有同名文件，请先核对 {path}")
+    path.symlink_to(target)
+    return True
+
+
+def user_units():
+    return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "systemd/user"
+
+
+def enable(site, *, units_dir=None, run=subprocess.run, restart=True):
+    """Link installed units and drop-ins, then reload, enable and restart the voice service."""
+    units_dir = Path(units_dir or user_units())
+    current = site / "current"
+    if not current.is_dir():
+        raise ValueError("站点尚未安装配置，请先执行 site install")
+    installed = [name for name in UNITS if (site / name).is_file()]
+    if "g1-agent.service" not in installed:
+        raise ValueError("站点缺少 g1-agent.service，请先执行 site install")
+    for name in installed:
+        link_unit(units_dir, name, site / name)
+    voice = units_dir / "g1-agent-voice.service.d"
+    if (site / ASR_DROP_IN).is_symlink():
+        link_unit(voice, "70-" + ASR_DROP_IN, site / ASR_DROP_IN)
+    usb = site / "g1-usb-audio.conf"
+    if usb.is_file() or usb.is_symlink():
+        link_unit(voice, "60-usb-audio.conf", usb)
+    run(["systemctl", "--user", "daemon-reload"], check=True)
+    run(["systemctl", "--user", "enable", "g1-agent.service"], check=True)
+    if restart:
+        services = ["g1-agent.service", "g1-agent-voice.service"]
+        if "g1-agent-asr.service" in installed and local_qwen(current):
+            services.append("g1-agent-asr.service")
+        run(["systemctl", "--user", "restart", *services], check=True)
+        print("已链接并启用用户服务，已重启 " + " ".join(services))
+    else:
+        print("已链接并启用用户服务，未重启服务")
+    print("查看状态：systemctl --user status " + " ".join(installed))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("init", "prepare", "check", "install", "rollback"))
+    parser.add_argument("action", choices=("init", "prepare", "check", "install", "enable", "rollback"))
     parser.add_argument("--site", type=Path, default=Path.home() / ".config/g1-agent")
     parser.add_argument("--voicekitd", type=Path)
+    parser.add_argument("--no-restart", action="store_true", help="enable 时只链接并加载，不重启服务")
+    parser.add_argument("--refresh-units", action="store_true",
+                        help="install/rollback 时用当前模板覆盖站点里已有的服务定义")
     parser.add_argument("--deepseek", action="store_true", help="init 时为草稿启用 DeepSeek 慢脑")
     parser.add_argument("--qwen3", action="store_true", help="init 时将已有草稿迁移至本机 Qwen3-ASR")
     parser.add_argument("--stop-source", choices=("estop", "remote"))
@@ -317,12 +389,18 @@ def main():
         parser.error("--deepseek 和 --qwen3 仅用于 init")
     if args.usb_audio and args.action != "install":
         parser.error("--usb-audio 仅用于 install")
+    if args.no_restart and args.action != "enable":
+        parser.error("--no-restart 仅用于 enable")
+    if args.refresh_units and args.action not in ("install", "rollback"):
+        parser.error("--refresh-units 仅用于 install 和 rollback")
     site = args.site.absolute()
     site.mkdir(parents=True, exist_ok=True)
     if site.is_symlink() or site.stat().st_uid != os.getuid() or site.stat().st_mode & 0o077:
         raise ValueError("请使用当前用户的私有配置目录")
     if args.action == "init":
         return init(site, deepseek=args.deepseek, qwen3=args.qwen3)
+    if args.action == "enable":
+        return enable(site, restart=not args.no_restart)
     daemon = args.voicekitd or shutil.which("voicekitd")
     if not daemon:
         parser.error("请指定已构建的设备版 --voicekitd")
@@ -331,11 +409,11 @@ def main():
     if not args.stop_source:
         parser.error("请先验证独立停止通道，再指定 --stop-source")
     if args.action == "install":
-        return install(site, daemon, args.stop_source, args.usb_audio)
+        return install(site, daemon, args.stop_source, args.usb_audio, refresh=args.refresh_units)
     previous = (site / "previous").resolve(strict=True)
     if previous.parent != site or not previous.name.startswith("release-"):
         raise ValueError("回退目标不在本机发布目录中")
-    install(site, daemon, args.stop_source, previous=previous)
+    install(site, daemon, args.stop_source, previous=previous, refresh=args.refresh_units)
 
 
 if __name__ == "__main__":

@@ -34,6 +34,7 @@ install(PROGRAMS
     scripts/run_vla_g1.sh
     scripts/run_sim2sim_g1.sh
     scripts/download_models_g1.sh
+    scripts/g1-agent
     scripts/download_scenes_g1.sh
     scripts/prepare_locomanilab_scene.py
     DESTINATION bin
@@ -47,8 +48,11 @@ install(FILES
     integrations/omni_agent/g1_agent.py
     integrations/omni_agent/g1_core.py
     integrations/omni_agent/g1_site.py
+    integrations/omni_agent/g1_ctl.py
+    integrations/omni_agent/g1_setup.py
     integrations/omni_agent/robot.toml
     integrations/omni_agent/navigation.toml
+    integrations/omni_agent/fastdds.xml
     integrations/omni_agent/deepseek.toml
     integrations/omni_agent/body.json
     DESTINATION share/humanoid_unitree_g1/omni_agent)
