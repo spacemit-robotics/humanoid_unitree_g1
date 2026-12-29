@@ -159,15 +159,26 @@ def unverified(name):
 
 
 class Gesture(Body):
-    """One gesture on the voice role. The lease and the cancellation of the navigation session govern it."""
+    """One gesture on the voice role. The lease and the authorization of the navigation session govern it.
+
+    A clip that already plays may outlast a lapsed authorization. It moves only the arms and then returns to the
+    walking policy, whereas a canceled one leaves the robot in its own policy until somebody switches back.
+    """
 
     def __init__(self, session, operator, **options):
         self.navigation = session
+        self.played = False
         super().__init__(operator, **options)
+
+    async def _play(self, name):
+        self.played = True
+        await super()._play(name)
 
     def expire(self):
         # Checked here before every step, because the session may be waiting for its own connection.
         self.navigation.expire()
+        if not self.played:
+            self.navigation.check_basis()
         if self.active and self.navigation.cancel_code:
             self.cancel(self.navigation.cancel_code)
 
@@ -246,11 +257,13 @@ class NavigationBody(Body):
         if self.gesture:
             return self.gesture.issue()
         s = self.op.status
+        if s["policy"] != self.cfg.policy:
+            return "当前不是行走策略，要在遥控端切回"
         auth = s.get("automation", {})
-        if (s["policy"] != self.cfg.policy or not auth.get("revision") or auth.get("navigation_paused", True)
+        if (not auth.get("revision") or auth.get("navigation_paused", True)
                 or auth.get("voice") not in ("offline", "chat") or auth.get("grant") != 0
                 or not self.op.interaction_idle):
-            return "导航未获许可或行走策略未就绪"
+            return "导航未获许可"
         return self.op.issue(require_voice_policy=False, navigating=bool(self.active))
 
     @property
@@ -296,6 +309,15 @@ class NavigationBody(Body):
         if self.withdrawn:
             return f"导航授权已收回：{self.withdrawn}，要操作员重新授权"
         return "还没有授权导航，要操作员授权"
+
+    def check_basis(self):
+        if self.authorized and (why := self.nav.snapshot().lapsed(self.basis)):
+            self._interrupt(why)
+
+    def _interrupt(self, why):
+        if self.active:
+            self.cancel("blocked")
+        self.disarm(why)
 
     def _interruption(self):
         """Why navigation must stop although our authority revision still holds, or ""."""
@@ -419,8 +441,7 @@ class NavigationBody(Body):
         try:
             self.nav.start(goal, self.cfg.places[self.active["args"]["place"]], self.cfg.map_id, self.basis)
         except Rejected as why:
-            self.cancel("blocked")
-            self.disarm(str(why))
+            self._interrupt(str(why))
             return
         self.goal = goal
         self.phase("running")
@@ -435,9 +456,7 @@ class NavigationBody(Body):
                 if self.manual or not self._same_authority():
                     self.disarm()
                 elif why := self.nav.snapshot().lapsed(self.basis) or self._interruption():
-                    if self.active:
-                        self.cancel("blocked")
-                    self.disarm(why)
+                    self._interrupt(why)
             if self.active:
                 await self._drive()
         except (Rejected, OSError, asyncio.TimeoutError, aiohttp.ClientError) as exc:
@@ -544,7 +563,7 @@ class NavigationBody(Body):
                     raise Rejected(op.issue() or "关节尚未静止")
                 await asyncio.sleep(.05)
                 await op.refresh()
-            self.expire()
+            body.expire()
             if self.cancel_code or op.status["automation"]["revision"] != base:
                 raise Rejected("授权前状态已变化")
             # The operator's navigation authorization covers these gestures, one grant for each.

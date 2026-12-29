@@ -522,6 +522,48 @@ class Gestures(unittest.IsolatedAsyncioTestCase):
         await self.run_until(lambda: ("acquire",) in self.voice_ops())
         await self.expire_while_the_navigation_link_waits(record)
 
+    async def test_no_gesture_starts_on_a_lapsed_authorization(self):
+        def intrude(stays):
+            self.nav.intrusions += 1
+            self.nav.foreign = stays
+
+        def relocalize():
+            self.nav.outages += 1
+
+        causes = ((lambda: intrude(True), "其他导航目标"), (lambda: intrude(False), "其他导航目标"),
+                  (relocalize, "定位中断过"))
+        stages = dict(waiting=lambda: self.body.performing, switched=lambda: self.service.policy == "sonic",
+                      playing=lambda: self.service.motion["phase"] == "PLAYING")
+        for stage, reached in stages.items():
+            for number, (cause, why) in enumerate(causes):
+                with self.subTest(stage=stage, cause=number):
+                    await self.asyncSetUp()
+                    await self.arm()
+                    self.service.quiet = stage != "waiting"
+                    record = await self.submit()
+                    await self.run_until(reached)
+                    cause()
+                    self.service.quiet = True
+                    # The gesture notices without a poll of the session, which may be waiting for its connection.
+                    await asyncio.sleep(.3)
+                    played = "interaction" in [op[0] for op in self.voice_ops()]
+                    self.assertEqual(played, stage == "playing")
+                    self.assertEqual(("web", "voice_grant") in self.service.calls, stage != "waiting")
+                    await self.finish(record)
+                    self.assertEqual((record["state"], record["code"], record["halted"]),
+                                     ("succeeded", "completed", True) if played else ("canceled", "blocked", True))
+                    await self.run_until(lambda: not self.body.authorized)
+                    self.assertIn(why, self.body.state()["ownership_reason"])
+                    self.assertFalse(self.body.stop_requested or self.service.armed or self.service.owner)
+                    self.nav.foreign = False
+                    if stage == "switched":
+                        self.assertIn("遥控端切回", self.body.issue())
+                        self.service.policy = "stand"
+                        self.service.revision += 1
+                    # The operator can authorize again, without a restart.
+                    await self.run_until(self.body.can_start)
+                    await self.arm()
+
 
 class Launch(unittest.IsolatedAsyncioTestCase):
     async def test_core_gets_the_records_channel_and_both_links_are_closed(self):
