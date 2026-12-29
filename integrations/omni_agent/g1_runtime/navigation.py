@@ -417,7 +417,7 @@ class NavigationBody(Body):
                 and not self.issue() and not snap.issue(self.cfg.map_id, self.goal)
                 and not snap.lapsed(self.basis) and vector(sample.axes)
                 and 0 <= now - sample.at < self.cfg.velocity_ttl_s):
-            ttl = min(ttl, self.cfg.velocity_ttl_s - (now - sample.at))
+            ttl = min(ttl, self.cfg.velocity_ttl_s - (now - sample.at), snap.valid_until - now)
             if ttl >= MIN_COMMAND:
                 axes = shape(sample.axes, self.cfg.limits, min_angular_velocity=self.cfg.min_angular_velocity,
                              allow_reverse=self.cfg.allow_reverse)
@@ -523,6 +523,7 @@ class NavigationBody(Body):
                 self.revision = revision
         else:
             self.disarm(why)
+        self.check_basis()  # in this turn, before another action can be accepted
 
     async def _keep_voice(self):
         """Keep the voice session alive. Only nav arm authorizes: a grant issued on the phone is withdrawn."""
@@ -570,6 +571,8 @@ class NavigationBody(Body):
             await body.authorize(True)
             if self.cancel_code:
                 raise Rejected("动作已取消")
+            if body.grant != base + 1:
+                raise Rejected("授权期间换过控制方")  # a later grant was not given for this gesture
             peer = object()
             lease = await body.command(peer, "lease.acquire", {})
             await body.command(peer, "action.submit",

@@ -105,7 +105,6 @@ async def run_agent(root, args, operator, *, navigation_body=None):
                 await body.reload_places(settings)
 
             hooks = dict(arm_navigation=body.arm_navigation, reload_places=reload_places)
-        admin = await local_control(run / "operator.sock", body, args.environment, **hooks)
         if voice and not args.text:
             voice.activity = Activity(body)
         roles = ["core"]
@@ -137,7 +136,9 @@ async def run_agent(root, args, operator, *, navigation_body=None):
             )
             children.append(process)
         if navigation_body and voice:
-            await voice.register()  # last, because the service expects a heartbeat from here on
+            await voice.register()  # late, because the service expects a heartbeat from here on
+        # Last, because registering changes the authority that nav arm relies on.
+        admin = await local_control(run / "operator.sock", body, args.environment, **hooks)
         mode = "地点导航" if navigation_body else "语音动作"
         print(f"G1 {args.environment} / {body.policy} · {mode} · Ctrl+C 退出并交还控制权", flush=True)
         if args.text:

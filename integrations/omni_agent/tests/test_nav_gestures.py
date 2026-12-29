@@ -21,6 +21,7 @@ from g1_runtime.compat import tomllib
 from g1_runtime.interlock import StopRecord
 from g1_runtime.navigation import GESTURES, Gesture, NavigationBody, Settings
 from g1_runtime.operator import Rejected
+from g1_runtime.server import local_control
 from navigation_fixture import SimulatedNavigation
 from test_voice_actions import SimulatedHmi
 
@@ -522,6 +523,22 @@ class Gestures(unittest.IsolatedAsyncioTestCase):
         await self.run_until(lambda: ("acquire",) in self.voice_ops())
         await self.expire_while_the_navigation_link_waits(record)
 
+    async def test_a_grant_given_after_a_takeover_does_not_start_the_waiting_gesture(self):
+        await self.arm()
+        grant = self.voice.grant
+
+        async def raced():
+            await grant()
+            self.service.takeover()
+            self.service.release()
+            await grant()
+
+        with patch.object(self.voice, "grant", raced):
+            record = await self.finish(await self.submit())
+        self.assertEqual((record["state"], record["halted"]), ("failed", True))
+        self.assertNotIn(("acquire",), self.voice_ops())
+        self.assertFalse(self.body.authorized or self.service.armed)
+
     async def test_no_gesture_starts_on_a_lapsed_authorization(self):
         def intrude(stays):
             self.nav.intrusions += 1
@@ -552,7 +569,7 @@ class Gestures(unittest.IsolatedAsyncioTestCase):
                     await self.finish(record)
                     self.assertEqual((record["state"], record["code"], record["halted"]),
                                      ("succeeded", "completed", True) if played else ("canceled", "blocked", True))
-                    await self.run_until(lambda: not self.body.authorized)
+                    self.assertFalse(self.body.authorized)  # already when the receipt arrives
                     self.assertIn(why, self.body.state()["ownership_reason"])
                     self.assertFalse(self.body.stop_requested or self.service.armed or self.service.owner)
                     self.nav.foreign = False
@@ -573,7 +590,12 @@ class Launch(unittest.IsolatedAsyncioTestCase):
             link.ws = SimpleNamespace(close=AsyncMock())
         settings = Settings("stand", "test-map", {"近点": (1., 0., 0.)}, (0.4, 0., 0.6))
         body = NavigationBody(links[0], SimulatedNavigation(), settings, voice=links[1], gestures=True)
-        spawned, keys = [], []
+        spawned, keys, listening = [], [], []
+
+        async def control(*args, **hooks):
+            listening.append(service.voice)
+            return await local_control(*args, **hooks)
+
 
         async def spawn(*command, env, start_new_session, pass_fds):
             spawned.append((command, pass_fds))
@@ -584,7 +606,8 @@ class Launch(unittest.IsolatedAsyncioTestCase):
 
         with tempfile.TemporaryDirectory(dir="/tmp") as folder, \
                 patch.dict(os.environ, {"LLM_API_KEY": "a", "LLM_API_KEY_OTHER": "b"}), \
-                patch.object(asyncio, "create_subprocess_exec", spawn):
+                patch.object(asyncio, "create_subprocess_exec", spawn), \
+                patch.object(g1_agent, "local_control", control):
             root = Path(folder)
             body.record = StopRecord(root)
             args = SimpleNamespace(navigation=root / "places.toml", planner=("http://127.0.0.1:1/v1", "m"),
@@ -596,7 +619,8 @@ class Launch(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((core[-1], none), (str(descriptors[0]), ()))
         self.assertIn("planner", planner)
         self.assertEqual(keys, [{}, {"LLM_API_KEY": "a"}])
-        self.assertTrue(service.voice)
+        # Registering counts as a change of authority, so nav arm must not come before it.
+        self.assertEqual(listening, [True])
         for link in links:
             link.ws.close.assert_awaited_once()
 

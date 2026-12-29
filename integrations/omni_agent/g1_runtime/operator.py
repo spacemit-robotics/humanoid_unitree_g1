@@ -88,7 +88,7 @@ class Operator:
         # Hand-back is established by zero velocity commands on fresh status snapshots,
         # independent of whether the controller's body is physically still.
         auth = self.status.get("automation", {})
-        return (self.neutral_since is not None and time.monotonic() - self.neutral_since >= NEUTRAL_S
+        return (self.neutral_since is not None and self.updated - self.neutral_since >= NEUTRAL_S
                 and time.monotonic() - self.updated <= 0.5 and self.neutral_speeds()
                 and not auth.get("returning") and not auth.get("braking"))
 
@@ -139,6 +139,8 @@ class Operator:
         # Only the local CLI can open this short-lived human operator connection.
         # The restricted motion credential cannot authorize itself.
         connection = json.loads(self.connection_file.read_text(encoding="utf-8"))
+        if not connection.get("token"):
+            raise Rejected("连接文件里没有 token，不能在本机授权")
         async with timeout(1.2), self.session.ws_connect(self.address) as ws:
             human = Operator(ws, self.environment)
             await human.request("hello", name="terminal", token=connection["token"])
@@ -151,7 +153,10 @@ class Operator:
         async with timeout(0.4):
             await self.ws.send_json(dict(v=1, id=self.sequence, op=op, args=args))
             while True:
-                msg = await self.ws.receive_json()
+                reply = await self.ws.receive()
+                if reply.type is not aiohttp.WSMsgType.TEXT:  # closed, or broken off
+                    raise ConnectionError("运控服务断开了连接")
+                msg = json.loads(reply.data)
                 if msg.get("v") != 1:
                     raise ConnectionError("operator protocol version")
                 if msg.get("event") == "robot_feedback":

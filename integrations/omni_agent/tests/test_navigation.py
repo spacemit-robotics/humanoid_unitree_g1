@@ -675,6 +675,16 @@ class NavigationTests(unittest.IsolatedAsyncioTestCase):
         await self.body.poll()
         self.assertEqual(self.op.speeds[-1], (-.05, 0., 0.))
 
+    async def test_a_command_never_outlasts_the_localization(self):
+        await self.start()
+        for left, speed, longest in ((.3, .2, 150), (.1, .2, 100), (.03, 0., 50)):
+            self.nav.move(.2, 0., 0.)
+            self.nav.valid_until = time.monotonic() + left
+            await self.body.forward()
+            sent = next(args for op, args in reversed(self.op.calls) if op == "velocity")
+            self.assertEqual(sent["vx"], speed, left)
+            self.assertLessEqual(sent["valid_for_ms"], longest)
+
     async def test_stale_sample_within_configured_ttl_is_forwarded(self):
         await self.start()
         self.nav.sample = Velocity(self.nav.goal, time.monotonic() - .16, (.2, 0., 0.))

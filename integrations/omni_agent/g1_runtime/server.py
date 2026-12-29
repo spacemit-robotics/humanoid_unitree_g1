@@ -6,6 +6,8 @@ import asyncio
 import json
 import time
 
+import aiohttp
+
 from .body import Refusal
 from .compat import timeout
 from .operator import Rejected
@@ -134,6 +136,8 @@ async def local_control(path, body, environment, *, arm_navigation=None, reload_
                               state=body.state(), feedback=body.op.measurements(), capabilities=body.caps)
             except Rejected as exc:
                 result = dict(error=str(exc))
+            except (OSError, KeyError, ValueError, asyncio.TimeoutError, aiohttp.ClientError) as exc:
+                result = dict(error=f"运控服务没有正常回应（{type(exc).__name__} {exc}）")
             writer.write((json.dumps(result, ensure_ascii=False) + "\n").encode())
             await asyncio.wait_for(writer.drain(), 1)
         except (ConnectionError, asyncio.TimeoutError, ValueError):
@@ -150,7 +154,10 @@ async def local_command(path, command):
         try:
             writer.write((command + "\n").encode())
             await writer.drain()
-            reply = json.loads(await reader.readline())
+            line = await reader.readline()
+            if not line:
+                raise Rejected("会话没有回应，可能正在退出")
+            reply = json.loads(line)
             if "error" in reply:
                 raise Rejected(reply["error"])
             return reply
