@@ -1,6 +1,6 @@
 # Copyright (C) 2026 SpacemiT (Hangzhou) Technology Co. Ltd.
 # SPDX-License-Identifier: Apache-2.0
-"""Single-writer G1 operator connection. No state, policy, velocity or planner commands."""
+"""One restricted G1 operator role per session. No state switching or fault resets."""
 
 import asyncio
 import json
@@ -8,6 +8,12 @@ import math
 import time
 
 import aiohttp
+
+from .compat import timeout
+
+
+NEUTRAL_SPEED = .001
+NEUTRAL_S = .2
 
 
 class Rejected(Exception):
@@ -32,6 +38,7 @@ class Operator:
         self.monitoring = False
         self.registered = False
         self.quiet_since = None
+        self.neutral_since = None
 
     def observe(self, data):
         frame = data["stream_id"], data["sequence"]
@@ -53,10 +60,37 @@ class Operator:
 
     @property
     def settled(self):
-        # Voice handover only. Count advancing sensor frames, never time spent waiting on the socket.
+        # Count advancing sensor frames, never time spent waiting on the socket.
         return not self.monitoring or (
             self.quiet_since is not None and self.feedback_at - self.quiet_since >= 0.2 and not self.feedback_issue()
         )
+
+    def neutral_speeds(self):
+        """True while every target, command and measured velocity is zero."""
+        s = self.status
+        try:
+            speeds = [s[field][axis] for field in ("target_velocity", "command_velocity", "velocity")
+                      for axis in ("vx", "vy", "wz")]
+        except (KeyError, TypeError):
+            return False
+        return all(type(v) in (float, int) and math.isfinite(v) and abs(v) <= NEUTRAL_SPEED for v in speeds)
+
+    def track_neutral(self):
+        auth = self.status.get("automation", {})
+        if self.neutral_speeds() and not auth.get("returning") and not auth.get("braking"):
+            if self.neutral_since is None:
+                self.neutral_since = time.monotonic()
+        else:
+            self.neutral_since = None
+
+    @property
+    def neutral(self):
+        # Hand-back is established by zero velocity commands on fresh status snapshots,
+        # independent of whether the controller's body is physically still.
+        auth = self.status.get("automation", {})
+        return (self.neutral_since is not None and time.monotonic() - self.neutral_since >= NEUTRAL_S
+                and time.monotonic() - self.updated <= 0.5 and self.neutral_speeds()
+                and not auth.get("returning") and not auth.get("braking"))
 
     def feedback_issue(self):
         if not self.monitoring:
@@ -105,7 +139,7 @@ class Operator:
         # Only the local CLI can open this short-lived human operator connection.
         # The restricted motion credential cannot authorize itself.
         connection = json.loads(self.connection_file.read_text(encoding="utf-8"))
-        async with asyncio.timeout(1.2), self.session.ws_connect(self.address) as ws:
+        async with timeout(1.2), self.session.ws_connect(self.address) as ws:
             human = Operator(ws, self.environment)
             await human.request("hello", name="terminal", token=connection["token"])
             await human.request("voice_grant", revision=self.status["automation"]["revision"])
@@ -114,7 +148,7 @@ class Operator:
         if op == "acquire":
             args["revision"] = self.status["automation"]["revision"]
         self.sequence += 1
-        async with asyncio.timeout(0.4):
+        async with timeout(0.4):
             await self.ws.send_json(dict(v=1, id=self.sequence, op=op, args=args))
             while True:
                 msg = await self.ws.receive_json()
@@ -145,6 +179,7 @@ class Operator:
         if self.registered and not self.status["automation"]["registered"]:
             raise Rejected("语音会话已失效，须重新连接")
         self.updated = time.monotonic()
+        self.track_neutral()
 
     @property
     def in_prerequisite(self):
@@ -154,7 +189,7 @@ class Operator:
                 and auth.get("voice_prerequisite") == s["policy"] and s["request"]["operation"] == "policy"
                 and s["request"]["phase"] == "accepted")
 
-    def issue(self, *, require_voice_policy=True):
+    def issue(self, *, require_voice_policy=True, navigating=False):
         s = self.status
         if s.get("automation", {}).get("returning"):
             return "正在平滑收回"
@@ -171,29 +206,27 @@ class Operator:
             return "请先进入支持语音动作的运控"
         if s["planner"]["phase"] != "IDLE":
             return "请先停止步态规划器"
-        if s.get("motion_rearm_required") or any(
-            not -0.001 <= s[field][axis] <= 0.001
-            for field in ("target_velocity", "command_velocity", "velocity")
-            for axis in ("vx", "vy", "wz")
-        ):
+        speeds = [s[field].get(axis) for field in ("target_velocity", "command_velocity", "velocity")
+                  for axis in ("vx", "vy", "wz")]
+        if not all(type(v) in (float, int) and math.isfinite(v) for v in speeds):
+            return "运控速度反馈无效"
+        if s.get("motion_rearm_required") or (not navigating and any(abs(v) > .001 for v in speeds)):
             return "请先停稳并确认速度归零"
         return self.feedback_issue()
 
-    def _idle(self, *, require_voice_policy):
-        return (
-            not self.issue(require_voice_policy=require_voice_policy)
-            and self.status["request"]["phase"] != "accepted"
-            and self.status["interaction"]["phase"] in ("IDLE", "FINISHED", "REJECTED")
-        )
+    @property
+    def interaction_idle(self):
+        return (self.status["request"]["phase"] != "accepted"
+                and self.status["interaction"]["phase"] in ("IDLE", "FINISHED", "REJECTED"))
 
     @property
     def idle(self):
-        return self._idle(require_voice_policy=True)
+        return not self.issue() and self.interaction_idle
 
     @property
     def returned(self):
         # Manual takeover can leave the robot on a policy with no voice actions.
-        return self._idle(require_voice_policy=False)
+        return not self.issue(require_voice_policy=False) and self.interaction_idle
 
     @property
     def stopped(self):
@@ -206,7 +239,7 @@ class Operator:
         return set()
 
 
-async def connect(session: aiohttp.ClientSession, path, environment):
+async def connect(session: aiohttp.ClientSession, path, environment, *, navigation=False):
     connection = json.loads(path.read_text(encoding="utf-8"))
     address = connection["endpoint"].rstrip("/") + "/api/v1/ws"
     ws = await session.ws_connect(address, max_msg_size=1024 * 1024)
@@ -214,9 +247,11 @@ async def connect(session: aiohttp.ClientSession, path, environment):
     operator.connection_file = path
     operator.address = address
     operator.session = session
-    if not connection.get("voice_token"):
-        raise Rejected("请更新并启用操作服务的 managed_motion")
-    data = await operator.request("hello", name="voice", token=connection["voice_token"])
+    credential = "navigation_token" if navigation else "voice_token"
+    if not connection.get(credential):
+        raise Rejected(f"请启用操作服务的 managed_motion 并配置 {credential}")
+    data = await operator.request("hello", name="g1_ros_cmd_vel" if navigation else "voice",
+                                  token=connection[credential])
     operator.catalog = data["catalog"]
     if operator.catalog.get("robot") != "g1" or operator.catalog.get("environment") != environment:
         raise Rejected("请检查 G1 及仿真或实机环境")
@@ -226,7 +261,7 @@ async def connect(session: aiohttp.ClientSession, path, environment):
         await operator.refresh()
         if operator.status.get("environment") != environment:
             raise Rejected("运控环境不匹配")
-        if operator.settled:
+        if operator.settled or (navigation and operator.neutral):
             break
         await asyncio.sleep(0.05)
     return operator

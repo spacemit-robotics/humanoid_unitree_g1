@@ -3,6 +3,7 @@
 """One body/1 motion at a time. Only poll() talks to operator_service."""
 
 import asyncio
+import json
 import logging
 import secrets
 import sqlite3
@@ -26,8 +27,11 @@ class Refusal(Exception):
 
 
 class Body:
-    def __init__(self, operator, *, disabled=None, authorized=True, record=None):
+    output_name = "interaction"
+
+    def __init__(self, operator, *, disabled=None, authorized=True, record=None, home=None):
         self.op = operator
+        self.home = home  # policy to return to, under the same lease, after an action completes
         self.control_lock = asyncio.Lock()
         self.grant = 0
         self.policy = operator.status["policy"]
@@ -39,6 +43,7 @@ class Body:
         self.latch = None
         self.record = record
         self.authorized = authorized
+        self.withdrawn = ""  # why the last authorization ended, until the operator arms again
         self.actions = {}
         self.retired = None
         self.active = None
@@ -58,12 +63,23 @@ class Body:
     def available(self, name):
         return self.key(name) in self.op.actions(self.action_policy(name))
 
+    def valid_args(self, name, args):
+        return args == {}
+
     @property
     def allowed(self):
         return {name for name in ACTIONS if self.key(name)}
 
+    @property
+    def resting(self):
+        """Whether the controller is believed to be at rest. Subclasses may widen this."""
+        return self.op.settled
+
+    def reset_rest(self):
+        self.op.quiet_since = None
+
     def can_start(self):
-        return (self.halted and self.op.idle and self.op.settled and not self.op.status["owner"]
+        return (self.halted and self.op.idle and self.resting and not self.op.status["owner"]
                 and self.op.status["policy"] == self.policy)
 
     def arm(self):
@@ -72,11 +88,14 @@ class Body:
         if not self.can_start():
             raise Rejected(self.op.issue() or "请等待动作结束、策略稳定并释放遥控权")
         self.revoke()
+        self.withdrawn = ""
         self.authorized = True
         self.changed()
 
-    def disarm(self):
+    def disarm(self, why=""):
         if self.authorized:
+            self.withdrawn = why or ("遥控端接管过" if self.manual else self.issue() or "控制权状态变化")
+            logging.warning("撤回授权：%s", self.withdrawn)
             self.authorized = False
             self.revoke()
             if self.active:
@@ -105,8 +124,14 @@ class Body:
             return "导航控制中"
         return "人工遥控中" if self.manual else "仅对话，等待操作员授权"
 
+    def issue(self):
+        return self.op.issue()
+
+    def stop_failures(self):
+        return [] if not self.active and self.halted and self.op.returned and self.resting else [self.output_name]
+
     def state(self):
-        issue = self.op.issue()
+        issue = self.issue()
         owner = self.authorized and not self.latch and not self.manual
         ready = self.can_start() and not self.active and owner
         return dict(
@@ -121,8 +146,8 @@ class Body:
             ready=not issue,
             issues=[issue] if issue else [],
             motion_ready=ready,
-            blockers=[] if ready else [issue or ("等待收稳" if not self.op.settled else "动作未结束或未交权")],
-            stopped=self.op.stopped and not self.active and self.halted,
+            blockers=[] if ready else [issue or ("等待收稳" if not self.resting else "动作未结束或未交权")],
+            stopped=not self.stop_failures(),
             active_actions=[self.active["action_key"]] if self.active else [],
         )
 
@@ -134,8 +159,12 @@ class Body:
             self.last_state = marker
             self.emit("state.changed", state)
 
+    @property
+    def stop_requested(self):
+        return self.latch is not None
+
     def latch_stop(self, reason):
-        if not self.latch:
+        if not self.stop_requested:
             self.latch = dict(latched=True, reason=reason, since=now())
             self.authorized = False
             self.revoke()
@@ -168,12 +197,12 @@ class Body:
         if self.retired is None:
             db = sqlite3.connect("", isolation_level=None)  # Private, temporary, deleted on close.
             db.execute("PRAGMA cache_size = -128")
-            db.execute("CREATE TABLE retired (key TEXT PRIMARY KEY, epoch, capability, state) WITHOUT ROWID")
+            db.execute("CREATE TABLE retired (key TEXT PRIMARY KEY, epoch, capability, state, args) WITHOUT ROWID")
             self.retired = db
         key = next(iter(self.actions))
         a = self.actions[key]
-        values = (key, a["epoch"], a["capability_id"], a["state"])
-        self.retired.execute("INSERT INTO retired VALUES (?, ?, ?, ?)", values)
+        values = (key, a["epoch"], a["capability_id"], a["state"], json.dumps(a["args"]))
+        self.retired.execute("INSERT INTO retired VALUES (?, ?, ?, ?, ?)", values)
         del self.actions[key]
 
     def close(self):
@@ -189,13 +218,11 @@ class Body:
             failures = []
             try:
                 await asyncio.wait_for(self.idle.wait(), 2.5)
-            except TimeoutError:
+            except asyncio.TimeoutError:
                 failures.append("cancel")
-            stopped = not failures and self.state()["stopped"]
-            if not stopped:
-                failures.append("interaction")
             persisted = self.record is None or await self.record.confirmed()
-            return dict(latched=True, persisted=persisted, stopped=stopped, epoch=self.epoch, failures=failures)
+            failures.extend(self.stop_failures())
+            return dict(latched=True, persisted=persisted, stopped=not failures, epoch=self.epoch, failures=failures)
         if op == "actions.list":
             return dict(actions=list(self.actions.values()))
         if op == "action.get":
@@ -232,13 +259,12 @@ class Body:
         record = self.actions.get(key)
         if record is None and self.retired is not None:
             try:
-                query = "SELECT epoch, capability, state FROM retired WHERE key = ?"
+                query = "SELECT epoch, capability, state, args FROM retired WHERE key = ?"
                 row = self.retired.execute(query, (key,)).fetchone()
             except sqlite3.Error as error:
                 raise Refusal("blocked") from error
             if row:
-                # All accepted G1 actions have empty arguments.
-                record = dict(epoch=row[0], capability_id=row[1], state=row[2], args={})
+                record = dict(epoch=row[0], capability_id=row[1], state=row[2], args=json.loads(row[3]))
         if op == "action.cancel":
             if not record:
                 raise Refusal("not_found")
@@ -251,7 +277,7 @@ class Body:
             name = args.get("capability_id")
             if not isinstance(name, str) or name not in self.allowed:
                 raise Refusal("unsupported_capability")
-            if args.get("args") != {}:
+            if not self.valid_args(name, args.get("args")):
                 raise Refusal("invalid_args")
             if self.active:
                 raise Refusal("busy")
@@ -268,7 +294,7 @@ class Body:
                 action_key=key,
                 capability_id=name,
                 epoch=self.epoch,
-                args={},
+                args=dict(args["args"]),
                 state="accepted",
                 code=None,
                 result=None,
@@ -317,6 +343,10 @@ class Body:
             result["effects"][0]["evidence"].append(
                 dict(source="operator.robot_feedback", closed_loop=True, measured=measurement)
             )
+        self.complete(state, code, halted, result)
+
+    def complete(self, state, code, halted, result):
+        a = self.active
         a.update(state=state, code=code, halted=halted, result=result, finished_at=now())
         self.active = None
         self.halted = halted
@@ -348,7 +378,7 @@ class Body:
         async with self.control_lock:
             await self._poll()
 
-    def _handover_stopped(self):
+    def _handover_stopped(self, *, min_wait_s=0.):
         # The service may have observed quiet frames before the controller finished.
         # Start our own window on the first terminal snapshot, including after --stop.
         if not self.op.returned:
@@ -358,8 +388,9 @@ class Body:
         marker = (s["policy"], s["interaction"]["sequence"])
         if self.handover is None or self.handover[0] != marker:
             self.handover = (marker, time.monotonic())
-            self.op.quiet_since = None
-        return self.op.settled and (not self.switch_to or time.monotonic() - self.handover[1] >= POLICY_BLEND_S)
+            self.reset_rest()
+        wait_s = POLICY_BLEND_S if self.switch_to else min_wait_s
+        return self.resting and time.monotonic() - self.handover[1] >= wait_s
 
     async def _poll(self):
         """Serialize HMI writes, while the independent stop connection can revoke at any await."""
@@ -388,8 +419,10 @@ class Body:
             self.policy = self.switch_to
         # Keep the original action catalog until the service reaches the destination.
         unexpected = s["policy"] != self.policy and not (matching_switch and self.op.in_prerequisite)
-        if self.manual or unexpected or self.op.issue() or (self.op.registered and not grant):
-            self.disarm()
+        why = ("遥控端接管过" if self.manual else "运控策略已切换" if unexpected else self.op.issue()
+               or ("语音授权已收回" if self.op.registered and not grant else ""))
+        if why:
+            self.disarm(why)
         if (self.active and not s["owns_control"]
                 and (not self.authorized or (self.switch_to and self.cancel_sent))):
             # After takeover or withdrawal the service owns recovery. Never send
@@ -411,11 +444,7 @@ class Body:
                 # Disarm already starts the HMI return. Never advance or renew
                 # based on the pre-disarm snapshot, including during --stop.
                 return
-        caps = self.capabilities()
-        if caps != self.caps:
-            self.caps = caps
-            self.emit("capabilities.changed", dict(capabilities=caps))
-        self.changed()
+        self.publish_status()
         if not self.active:
             return
         name = self.active["capability_id"]
@@ -445,6 +474,13 @@ class Body:
                 raise
             # Keep the stop channel alive long enough to deliver a negative receipt.
             self.finish("failed", "cancel_timeout" if self.cancel_sent else "blocked", halted=False)
+
+    def publish_status(self):
+        caps = self.capabilities()
+        if caps != self.caps:
+            self.caps = caps
+            self.emit("capabilities.changed", dict(capabilities=caps))
+        self.changed()
 
     async def _start(self, name):
         if self.cancel_code:
@@ -525,7 +561,7 @@ class Body:
             # The controller acknowledges installation before the G1's 0.5 s blend ends.
             if time.monotonic() - self.switched_at >= POLICY_BLEND_S and self.op.idle and self.op.settled:
                 self.switch_to = None
-                if self.cancel_code:
+                if self.cancel_code or self.policy == self.home:
                     await self._release()
                 elif self.key(name) in self.op.actions():
                     await self._play(name)
@@ -568,7 +604,10 @@ class Body:
                     self.returned_at = time.monotonic()
                     self.op.quiet_since = None
                 if self.op.settled:
-                    await self._release()
+                    if self.home and self.policy != self.home and not self.cancel_code:
+                        await self._switch(self.home)
+                    else:
+                        await self._release()
                     return
                 if time.monotonic() - self.returned_at >= 1.5:
                     raise Rejected("收到动作结束，但未确认关节和 IMU 收稳")

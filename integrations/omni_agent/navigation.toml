@@ -1,0 +1,82 @@
+# G1 place navigation. The local operator supplies a separate, map-bound places file.
+[robot]
+name = "小吉"
+wake_word = "小进小进"
+body = "宇树 G1 人形机器人"
+persona = """用中文简短回答。只在用户明确要求前往一个已标定的地点，或明确点名能力目录里的一个动作时提议。
+手动遥控或未获得许可时只对话。不猜测目的地，不接受坐标、任意行走、切策略或组合动作指令。
+停止、拒绝、超时、失权或失败后不重试。没有验证到达的证据就不能说已到达。"""
+
+[runtime]
+
+[core.exclude]
+# Navigation is proposed by the planner only; keyword phrases must not start motion.
+fast = ["body:navigate_place"]
+
+[core.limits]
+cancel_timeout_s = 3.0
+
+[core.fast]
+beyond = ["去", "前往", "导航", "到"]
+
+[core.fast.phrases]
+"停下" = "stop"
+"停止" = "stop"
+"别动" = "stop"
+"取消" = "stop"
+"取消导航" = "stop"
+"停止导航" = "stop"
+"退出导航" = "stop"
+# Same spellings as robot.toml. They reach the slow brain when the session offers no gestures.
+"挥个手" = "body:wave"
+"跟大家挥个手" = "body:wave"
+"给我挥个手" = "body:wave"
+"举高手挥一挥" = "body:wave"
+"鼓掌" = "body:clap"
+"短鼓掌" = "body:clap"
+"鼓个掌" = "body:clap"
+"拍拍手" = "body:clap"
+"拍手" = "body:clap"
+"帮我鼓个掌" = "body:clap"
+"鼓鼓掌" = "body:clap"
+"拍两下手" = "body:clap"
+"来点掌声" = "body:clap"
+"来个短鼓掌" = "body:clap"
+"鼓掌一下" = "body:clap"
+"飞吻" = "body:kiss"
+"来个飞吻" = "body:kiss"
+"送个飞吻" = "body:kiss"
+"给我一个飞吻" = "body:kiss"
+"抛个飞吻" = "body:kiss"
+"来个飞吻吧" = "body:kiss"
+"给我飞吻" = "body:kiss"
+"握手" = "body:handshake"
+"握个手" = "body:handshake"
+"和我握手" = "body:handshake"
+"跟我握手" = "body:handshake"
+"握握手" = "body:handshake"
+"跟我握个手" = "body:handshake"
+"来握个手" = "body:handshake"
+"握下手" = "body:handshake"
+"握一下手" = "body:handshake"
+"和我握握手" = "body:handshake"
+"握个手吧" = "body:handshake"
+"和我握个手" = "body:handshake"
+
+[[planner.skills]]
+name = "前往标定地点"
+when = "用户明确要求去一个已标定的地点"
+steps = """
+只通过 propose 提议 body:navigate_place，place 必须是能力目录中的地名。每次只能提议一个目的地，不与其他步骤组合，也不连续提议下一个地点。
+提议前后不另外说话，要说的“去会议室”只写在这一步的 announce 里。
+现在不能动时不要提议，用一句话说清原因和要做什么，例如“遥控接管过，要重新授权导航我才能走”。
+地点不明确时用 ask 澄清。拒绝、取消或结果不明时结束。
+只有 place_reached 已验证才报告到达。位置查询只报告地点和直线距离。"""
+
+[[planner.skills]]
+name = "原地动作"
+when = "用户明确点名挥手、握手、鼓掌、飞吻等动作"
+steps = """
+只提议能力目录里有的动作，每次一个。目录里没有的动作说明现在做不了，不换成别的动作。
+用户要求到达后再做动作时，先只提议导航，收到 place_reached 已验证后再提议那个动作。导航没有成功就不做。
+否定、转述、提问或没说清时不提议。拒绝、取消或结果不明时结束，不重试。"""

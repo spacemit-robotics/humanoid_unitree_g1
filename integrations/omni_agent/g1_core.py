@@ -11,6 +11,7 @@ import sys
 from omni_agent.config import Paths, load, plan
 from robot_brain import core
 from robot_brain.component import serve
+from robot_brain.envelope import Reply
 from robot_brain.fast import ACT, ASK, SLOW, STOP, Decision, FastBrain, bare, numbers
 from robot_brain.senses.voice import VoicePort
 
@@ -133,12 +134,38 @@ class G1FastBrain(FastBrain):
         return decision
 
 
+NAVIGATION = "body:navigate_place"
+
+
+def single_navigation(arbiter, args):
+    """G1 navigation needs no confirmation, so a proposal carries one destination and never chains."""
+    raw = args.get("steps")
+    if not isinstance(raw, list) or not any(
+            isinstance(step, dict) and step.get("capability_id") == NAVIGATION for step in raw):
+        return None
+    task = arbiter._current(args)
+    if task is None:
+        return None  # stale or unknown plan: the core answers it
+    if len(raw) != 1:
+        return Reply.error("denied", "一次导航请求只能有一个目的地")
+    if any(step.capability_id == NAVIGATION for step in task.steps.values()):
+        return Reply.error("denied", "本次请求已经导航过一次，请重新说明目的地")
+    if any(not step.ended and step.capability_id == NAVIGATION
+           for other in arbiter.tasks.tasks.values() for step in other.steps.values()):
+        return Reply.error("busy", "已有导航在执行，请先停止或等它结束")
+    return None
+
+
 def build_core(root, sender=None):
     site, _ = load(root / "robot.toml")
     launch = plan(site, Paths(root))
     if launch.problems:
         raise ValueError("\n".join(launch.problems))
     config = core.load_config(launch.procs["core"].config)
+    # Site configs may predate navigation.toml: never let whole-utterance phrases start navigation.
+    fast_exclude = config.exclude.setdefault("fast", [])
+    if NAVIGATION not in fast_exclude:
+        config.exclude["fast"] = [*fast_exclude, NAVIGATION]
     fast = config.fast
 
     def make_fast(catalog, judge):
@@ -146,6 +173,12 @@ def build_core(root, sender=None):
                            misheard={} if config.text_socket else fast.misheard, beyond=fast.beyond)
 
     brain = core.build(config, fast=make_fast)
+    propose = brain.arbiter._propose
+
+    def guarded(args):
+        return single_navigation(brain.arbiter, args) or propose(args)
+
+    brain.arbiter._propose = guarded
     if sender is not None and brain.senses.voice:
         voice = MonitoredVoice(brain.senses, brain.senses.voice.config, sender, brain.planner)
         brain.senses.voice = brain.fast.monitor = voice

@@ -48,6 +48,7 @@ install(FILES
     integrations/omni_agent/g1_core.py
     integrations/omni_agent/g1_site.py
     integrations/omni_agent/robot.toml
+    integrations/omni_agent/navigation.toml
     integrations/omni_agent/deepseek.toml
     integrations/omni_agent/body.json
     DESTINATION share/humanoid_unitree_g1/omni_agent)

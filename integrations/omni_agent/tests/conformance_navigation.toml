@@ -1,0 +1,23 @@
+# Separate simulated navigation role. No ROS graph or operator credentials.
+socket = "body.sock"
+test_socket = "test.sock"
+
+[process]
+start = ["python3", "-m", "contract_driver", "navigation"]
+reset = ["python3", "-m", "contract_driver", "reset"]
+ready_timeout_s = 10
+
+[limits]
+stop_receipt_s = 3
+settle_s = 0.3
+lease_margin_s = 1
+backlog_mb = 1
+
+[actions]
+short = { capability_id = "navigate_place", args = {place = "近点"} }
+long = { capability_id = "navigate_place", args = {place = "远点"} }
+
+[expect]
+total = 33
+skip = ["BC-14"] # This profile does not advertise relative translation or rotation.
+na = []

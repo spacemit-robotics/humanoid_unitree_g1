@@ -10,6 +10,7 @@ PHASES = {
     "accepted": "已受理", "running": "播放中", "canceling": "正在收回",
     "succeeded": "已结束", "failed": "执行失败", "canceled": "已取消",
 }
+TRIP_PHASES = {**PHASES, "running": "行进中", "canceling": "正在停下", "succeeded": "已到达"}
 
 
 class Activity:
@@ -43,8 +44,9 @@ class Activity:
             marker = record["action_key"], state, target
             if marker != self.last_action:
                 self.last_action = marker
-                title = ACTIONS[record["capability_id"]]["title"]
-                phase = PHASES.get(state, "状态待确认")
+                action = ACTIONS.get(record["capability_id"])
+                title = action["title"] if action else f"前往{record['args']['place']}"
+                phase = (PHASES if action else TRIP_PHASES).get(state, "状态待确认")
                 if target and state != "canceling":
                     phase = f"切换至 {target}"
                 if record["halted"] is False:

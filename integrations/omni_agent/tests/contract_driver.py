@@ -30,6 +30,9 @@ class TestRecord(StopRecord):
 
 
 class Driver(SimulatedHmi):
+    supports = SUPPORTS
+    nodes = []
+
     def __init__(self):
         super().__init__()
         self.keys = self.catalog["policies"][0]["actions"]
@@ -93,7 +96,7 @@ class Driver(SimulatedHmi):
     async def test_port(self, reader, writer):
         try:
             Server.write(writer, type="hello", seq=0, stamp_ns=time.monotonic_ns(), clock_domain="monotonic",
-                         data=dict(protocol=1, contract="bodytest/1", supports=SUPPORTS, nodes=[]))
+                         data=dict(protocol=1, contract="bodytest/1", supports=self.supports, nodes=self.nodes))
             while line := await reader.readline():
                 cmd = json.loads(line)
                 data = self.inject(cmd["name"], cmd["args"])
@@ -103,17 +106,77 @@ class Driver(SimulatedHmi):
             writer.close()
 
 
+class NavigationDriver(Driver):
+    supports = SUPPORTS + ["node.publish"]
+    nodes = ["nav2"]
+
+    def __init__(self):
+        from navigation_fixture import fixture
+
+        super().__init__()
+        self.body, self.op, self.nav = fixture(self.record)
+        self.open_loop = False
+        self.publishing = None
+
+    async def publish(self, rate_hz, duration_s):
+        for _ in range(int(duration_s * rate_hz)):
+            self.nav.move(.25, 0., 0.)
+            await self.body.forward()
+            await asyncio.sleep(1 / rate_hz)
+
+    def inject(self, op, args):
+        if op == "driver.mark":
+            return {"mark": len(self.op.calls)}
+        if op == "driver.since":
+            return {"commands": [
+                dict(kind="continuous", name=name, values=v, moving=any(v[k] for k in ("vx", "vy", "wz")))
+                for name, v in self.op.calls[args["mark"]:] if name == "velocity"
+            ]}
+        if op == "control.set":
+            self.op.transfer("none" if args["owned"] else "manual")
+        elif op == "capability.set":
+            self.nav.problem = "" if args["available"] else args["reason"]
+        elif op == "effects.set":
+            self.open_loop = args["mode"] == "open_loop"
+        elif op == "sources.list":
+            return {"sources": ["nav2"]}
+        elif op == "source.hang":
+            self.nav.auto_cancel = not args["hang"]
+        elif op == "driver.fail_safe_stop":
+            self.op.fail_zero = args["fail"]
+        elif op == "node.publish":
+            self.publishing = asyncio.create_task(self.publish(**args))
+        else:
+            return super().inject(op, args)
+        return {}
+
+    def tick(self):
+        if self.nav.state != "running":
+            return
+        self.nav.move(.25, 0., 0.)
+        target = self.nav.starts[-1][1]
+        if target[0] == 1 and time.monotonic() - self.body.started > .3:
+            self.nav.state = "succeeded"
+            self.nav.xy = None if self.open_loop else target[:2]
+
+
 async def serve():
-    hmi = Driver()
-    body = Body(hmi, record=hmi.record)
+    navigation = sys.argv[1:] == ["navigation"]
+    hmi = NavigationDriver() if navigation else Driver()
+    body = hmi.body if navigation else Body(hmi, record=hmi.record)
     try:
         take_permit(Path.cwd())
+        if navigation:
+            await body.arm_navigation()
     except Rejected:
-        body.latch_stop("restart")
+        if not navigation:
+            body.latch_stop("restart")
     server = await asyncio.start_unix_server(Server(body).serve, path="body.sock")
     test = await asyncio.start_unix_server(hmi.test_port, path="test.sock")
     async with server, test:
         while True:
+            if navigation:
+                hmi.tick()
             await body.poll()
             await asyncio.sleep(0.02)
 

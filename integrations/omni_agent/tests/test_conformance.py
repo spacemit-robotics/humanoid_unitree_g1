@@ -15,10 +15,16 @@ import unittest
 @unittest.skipUnless(find_spec("omni_agent"), "requires the SDK Omni Agent wheel")
 class Contract(unittest.TestCase):
     def test_body(self):
+        self.check_profile("conformance.toml", 29)
+
+    def test_navigation(self):
+        self.check_profile("conformance_navigation.toml", 32)
+
+    def check_profile(self, name, passed):
         tests = Path(__file__).resolve().parent
         with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
             base = Path(tmp)
-            profile = (tests / "conformance.toml").read_text()
+            profile = (tests / name).read_text()
             (base / "profile.toml").write_text(profile.replace('"python3"', json.dumps(sys.executable)))
             paths = [tests, tests.parent, *(Path(p).resolve() for p in sys.path if p)]
             result = subprocess.run(
@@ -28,4 +34,5 @@ class Contract(unittest.TestCase):
                 cwd=base, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=240,
             )
             self.assertEqual(result.returncode, 0, result.stdout)
-            self.assertEqual(sum(r["outcome"] == "pass" for r in json.loads((base / "report.json").read_text())), 29)
+            report = json.loads((base / "report.json").read_text())
+            self.assertEqual(sum(r["outcome"] == "pass" for r in report), passed)

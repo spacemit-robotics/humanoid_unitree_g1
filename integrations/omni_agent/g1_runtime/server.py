@@ -7,6 +7,7 @@ import json
 import time
 
 from .body import Refusal
+from .compat import timeout
 from .operator import Rejected
 
 
@@ -70,7 +71,7 @@ class Server:
                     self.write(writer, type="reply", id=cmd["id"], ok=False, code=str(exc), message=str(exc), data={})
                 await asyncio.wait_for(writer.drain(), 0.5)
                 self.pending_stops.discard(writer)
-        except (ConnectionError, TimeoutError, ValueError, KeyError, TypeError):
+        except (ConnectionError, asyncio.TimeoutError, ValueError, KeyError, TypeError):
             # close() alone waits for an unread backlog and can leave the peer alive.
             writer.transport.abort()
         finally:
@@ -81,7 +82,7 @@ class Server:
 
     async def flush_stops(self):
         # The stop handler may be waiting for idle when the supervisor sees the latch.
-        async with asyncio.timeout(1):
+        async with timeout(1):
             while self.pending_stops:
                 await asyncio.sleep(0.01)
 
@@ -92,7 +93,7 @@ class Server:
 
 async def operator_stop(path):
     """Use a fresh connection, independent of Core, ASR, chat and the control lease."""
-    async with asyncio.timeout(3):
+    async with timeout(3):
         reader, writer = await asyncio.open_unix_connection(path)
         try:
             hello = json.loads(await reader.readline())
@@ -109,7 +110,7 @@ async def operator_stop(path):
             writer.close()
 
 
-async def local_control(path, body, environment):
+async def local_control(path, body, environment, *, arm_navigation=None, reload_places=None):
     """Private operator socket. No authorization operation exists on body/1."""
     async def handle(reader, writer):
         try:
@@ -117,6 +118,14 @@ async def local_control(path, body, environment):
             try:
                 if command == b"unlock\n":
                     await body.authorize(True)
+                elif command == b"arm_navigation\n":
+                    if arm_navigation is None:
+                        raise Rejected("当前不是导航会话")
+                    await arm_navigation()
+                elif command == b"reload_places\n":
+                    if reload_places is None:
+                        raise Rejected("当前不是导航会话")
+                    await reload_places()
                 elif command == b"disarm\n":
                     await body.authorize(False)
                 elif command != b"status\n":
@@ -127,7 +136,7 @@ async def local_control(path, body, environment):
                 result = dict(error=str(exc))
             writer.write((json.dumps(result, ensure_ascii=False) + "\n").encode())
             await asyncio.wait_for(writer.drain(), 1)
-        except (ConnectionError, TimeoutError, ValueError):
+        except (ConnectionError, asyncio.TimeoutError, ValueError):
             pass
         finally:
             writer.close()
@@ -136,7 +145,7 @@ async def local_control(path, body, environment):
 
 
 async def local_command(path, command):
-    async with asyncio.timeout(2):
+    async with timeout(2):
         reader, writer = await asyncio.open_unix_connection(path)
         try:
             writer.write((command + "\n").encode())

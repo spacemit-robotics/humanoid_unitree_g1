@@ -1,0 +1,620 @@
+# Copyright (C) 2026 SpacemiT (Hangzhou) Technology Co. Ltd.
+# SPDX-License-Identifier: Apache-2.0
+"""Run only in an isolated ROS_DOMAIN_ID with no real hardware or other navigation nodes."""
+
+import asyncio
+from importlib.util import find_spec
+import math
+import os
+from pathlib import Path
+import sqlite3
+import tempfile
+import threading
+import time
+from types import SimpleNamespace
+import unittest
+
+from g1_runtime.localization import MAP_ASK_TIMEOUT, Localization, localized_pose, map_identity
+from g1_runtime.nav2 import Nav2
+from g1_runtime.navigation import NavigationBody, Settings, Snapshot
+from g1_runtime.place_ros import Sensor
+from navigation_fixture import NavigationHmi
+
+
+def pose_at(x, y):
+    """The pose field of an odometry message."""
+    return SimpleNamespace(pose=SimpleNamespace(position=SimpleNamespace(x=x, y=y, z=0.)))
+
+
+class MapTest(unittest.TestCase):
+    def test_goal_accepted_after_stop_is_canceled_once(self):
+        nav = Nav2.__new__(Nav2)
+        nav.lock = threading.Lock()
+        nav.state = Snapshot(time.monotonic(), goal="first", state="sending")
+        nav.handle = nav.canceling = None
+        canceled, callbacks = [], []
+        handle = SimpleNamespace(accepted=True, cancel_goal_async=lambda: canceled.append("first"),
+                                 get_result_async=lambda: SimpleNamespace(add_done_callback=callbacks.append))
+        nav.cancel("first")
+        nav._accepted("first", SimpleNamespace(result=lambda: handle))
+        nav._cancel_pending()
+        self.assertEqual(canceled, ["first"])
+        self.assertEqual(nav.snapshot().state, "canceling")
+        callbacks[0](SimpleNamespace(result=lambda: SimpleNamespace(status=5)))
+        self.assertEqual(nav.snapshot().state, "canceled")
+
+    def test_replayed_frames_and_pre_acceptance_velocity(self):
+        nav = Nav2.__new__(Nav2)
+        nav.stamps, nav.velocity_ttl_s = {}, .5
+        header = SimpleNamespace(stamp=SimpleNamespace(sec=3, nanosec=0))
+        self.assertTrue(nav._advances("odom", header))
+        self.assertFalse(nav._advances("odom", header))
+        header.stamp.sec -= 1
+        self.assertFalse(nav._advances("odom", header))
+        nav.lock = threading.Lock()
+        nav.state = Snapshot(time.monotonic(), goal="current", state="running")
+        nav.active = {"current"}
+        nav.feedback_at = time.monotonic()
+        nav.accepted_ns = time.time_ns() - 1_000_000
+        msg = SimpleNamespace(linear=SimpleNamespace(x=.2, y=0.), angular=SimpleNamespace(z=0.))
+        nav._velocity(msg, {"source_timestamp": nav.accepted_ns - 1})
+        self.assertIsNone(nav.snapshot().sample)
+        nav._velocity(msg, {"source_timestamp": time.time_ns()})
+        self.assertEqual(nav.snapshot().sample.goal, "current")
+
+    def test_velocity_ttl_is_configurable(self):
+        nav = Nav2.__new__(Nav2)
+        nav.lock = threading.Lock()
+        nav.state = Snapshot(time.monotonic(), goal="current", state="running")
+        nav.active = {"current"}
+        nav.feedback_at = time.monotonic()
+        nav.accepted_ns = time.time_ns() - 1_000_000_000
+        nav.velocity_ttl_s = .5
+        msg = SimpleNamespace(linear=SimpleNamespace(x=.2, y=0.), angular=SimpleNamespace(z=0.))
+        nav._velocity(msg, {"source_timestamp": time.time_ns() - 160_000_000})
+        self.assertIsNotNone(nav.snapshot().sample)
+        nav._velocity(msg, {"source_timestamp": time.time_ns() - 600_000_000})
+        self.assertIsNone(nav.snapshot().sample)
+
+    def test_pose_covariance_quality(self):
+        good = [0.] * 36
+        self.assertTrue(localized_pose(good, 1.))
+        bad = [0.] * 36
+        for i in (0, 7, 35):
+            bad[i] = 9999.
+        self.assertFalse(localized_pose(bad, 1.))
+        for i in (0, 7, 35):
+            cov = [0.] * 36
+            cov[i] = 2.
+            self.assertFalse(localized_pose(cov, 1.))
+            cov[i] = float("nan")
+            self.assertFalse(localized_pose(cov, 1.))
+            cov[i] = -1.
+            self.assertFalse(localized_pose(cov, 1.))
+        self.assertFalse(localized_pose([0.] * 35, 1.))
+        # Roll and pitch variances are ignored: RTAB-Map leaves them 9999 or epsilon in 2D.
+        planar = [0.] * 36
+        planar[21] = planar[28] = 9999.
+        self.assertTrue(localized_pose(planar, 1.))
+
+    def test_localization_needs_good_fix_and_dead_reckoning_budget(self):
+        nav = Nav2.__new__(Nav2)
+        nav._clear()
+        nav.max_pose_variance = 1.
+        nav.dead_reckoning_m = 1.
+        clock = [0]
+        nav.now_ns = lambda: clock[0]
+
+        def header(sec, frame="map"):
+            clock[0] = sec * 1_000_000_000
+            return SimpleNamespace(frame_id=frame, stamp=SimpleNamespace(sec=sec, nanosec=0))
+
+        def odom(sec, x, y):
+            nav._odom(SimpleNamespace(header=header(sec, "odom"), child_frame_id="base_footprint",
+                                      pose=pose_at(x, y)))
+
+        def tf(sec):
+            tr = SimpleNamespace(header=header(sec), child_frame_id="odom",
+                                 transform=SimpleNamespace(translation=SimpleNamespace(x=0., y=0., z=0.),
+                                                           rotation=SimpleNamespace(x=0., y=0., z=0., w=1.)))
+            nav._tf(SimpleNamespace(transforms=[tr]))
+
+        def fix(sec, variance):
+            cov = [0.] * 36
+            for i in (0, 7, 35):
+                cov[i] = variance
+            msg = SimpleNamespace(header=header(sec), pose=SimpleNamespace(
+                covariance=cov, pose=SimpleNamespace(position=SimpleNamespace(x=0., y=0., z=0.))))
+            nav._fix(msg)
+
+        odom(1, 0., 0.)
+        tf(1)
+        self.assertIsNone(nav._position(time.monotonic()))
+        fix(1, 9999.)
+        self.assertIsNone(nav.fixed_at)
+        self.assertIsNone(nav._position(time.monotonic()))
+        fix(2, .01)
+        self.assertIsNotNone(nav.fixed_at)
+        self.assertEqual(nav._position(time.monotonic())[:2], (0., 0.))
+        # Standing-still sway below the anchor step does not accumulate.
+        for sec, x in ((2, .05), (3, 0.), (4, -.05), (5, 0.)):
+            odom(sec, x, 0.)
+        self.assertEqual(nav.travel, 0.)
+        for sec, x in ((6, .3), (7, .6), (8, .9), (9, 1.2)):
+            odom(sec, x, 0.)
+        self.assertAlmostEqual(nav.travel, 1.2, places=6)
+        self.assertIsNone(nav._position(time.monotonic()))
+        fix(10, .01)
+        self.assertEqual(nav.travel, 0.)
+        self.assertEqual(nav._position(time.monotonic())[:2], (1.2, 0.))
+        # Without travel the last fix stays valid, however old it is.
+        nav.odom = (1.2, 0., time.monotonic())
+        nav.transform = (0., 0., 0., time.monotonic())
+        nav.fixed_at = time.monotonic() - 60.
+        self.assertEqual(nav._position(time.monotonic())[:2], (1.2, 0.))
+
+    def test_pose_composes_map_to_odom_and_needs_fresh_inputs(self):
+        nav = Nav2.__new__(Nav2)
+        nav._clear()
+        nav.max_pose_variance = 1.
+        nav.dead_reckoning_m = 1.
+        clock = [0]
+        nav.now_ns = lambda: clock[0]
+
+        def header(sec, frame="map"):
+            clock[0] = sec * 1_000_000_000
+            return SimpleNamespace(frame_id=frame, stamp=SimpleNamespace(sec=sec, nanosec=0))
+
+        def odom(sec, x, y):
+            nav._odom(SimpleNamespace(header=header(sec, "odom"), child_frame_id="base_footprint",
+                                      pose=pose_at(x, y)))
+
+        def tf(sec, dx=0., dy=0., yaw=0.):
+            tr = SimpleNamespace(header=header(sec), child_frame_id="odom",
+                                 transform=SimpleNamespace(
+                                     translation=SimpleNamespace(x=dx, y=dy, z=0.),
+                                     rotation=SimpleNamespace(x=0., y=0., z=math.sin(yaw / 2), w=math.cos(yaw / 2))))
+            nav._tf(SimpleNamespace(transforms=[tr]))
+
+        odom(1, 1., 0.)
+        tf(1, 1., 2., math.pi / 2)
+        self.assertIsNone(nav._position(time.monotonic()))  # no /localization_pose fix yet
+        nav.fixed_at = time.monotonic()
+        x, y = nav._position(time.monotonic())[:2]
+        self.assertAlmostEqual(x, 1., places=6)
+        self.assertAlmostEqual(y, 3., places=6)
+        # Freshness still bounds both inputs.
+        nav.odom = (1., 0., time.monotonic() - .6)
+        self.assertIsNone(nav._position(time.monotonic()))
+        nav.odom = (1., 0., time.monotonic())
+        nav.transform = (1., 2., math.pi / 2, time.monotonic() - 1.1)
+        self.assertIsNone(nav._position(time.monotonic()))
+        nav.transform = (1., 2., math.pi / 2, time.monotonic())
+        x, y = nav._position(time.monotonic())[:2]
+        self.assertAlmostEqual(x, 1., places=6)
+        self.assertAlmostEqual(y, 3., places=6)
+
+    @staticmethod
+    def _map_nav(clock):
+        nav = Nav2.__new__(Nav2)
+        nav._clear()
+        nav.max_pose_variance = 1.
+        nav.dead_reckoning_m = 1.
+        nav.now_ns = lambda: clock[0]
+        return nav
+
+    def test_a_source_that_may_have_restarted_needs_a_new_fix(self):
+        clock = [0]
+
+        def header(at, frame, now=None):
+            clock[0] = round((at if now is None else now) * 1e9)
+            return SimpleNamespace(frame_id=frame, stamp=SimpleNamespace(sec=int(at), nanosec=round(at % 1 * 1e9)))
+
+        def odom(at, x, now=None):
+            nav._odom(SimpleNamespace(header=header(at, "odom", now), child_frame_id="base_footprint",
+                                      pose=pose_at(x, 0.)))
+
+        def tf(at, x):
+            nav._tf(SimpleNamespace(transforms=[SimpleNamespace(
+                header=header(at, "map"), child_frame_id="odom", transform=SimpleNamespace(
+                    translation=SimpleNamespace(x=x, y=0., z=0.), rotation=SimpleNamespace(x=0., y=0., z=0., w=1.)))]))
+
+        def fix(at, now=None):
+            nav._fix(SimpleNamespace(header=header(at, "map", now), pose=SimpleNamespace(
+                covariance=[.01] * 36, pose=pose_at(0., 0.).pose)))
+
+        def x():
+            position = nav._position(time.monotonic())
+            return position and round(position[0], 2)
+
+        def localized():
+            nav = self._map_nav(clock)
+            nav.dead_reckoning_m = 5.
+            return nav
+
+        def start():
+            odom(1., .3)
+            tf(1.1, 8.)
+            fix(1.2)
+            self.assertEqual((x(), nav.outages), (8.3, 0))
+
+        # RTAB-Map comes back and publishes its default map origin before it has recognized anything.
+        nav = localized()
+        start()
+        for at in (2., 2.9, 3.8):
+            odom(at, .3)
+        tf(3.9, 0.)
+        self.assertEqual((x(), nav.outages), (None, 1))
+        # An image taken before the restart was matched in the old origin.
+        fix(3.8, now=4.)
+        self.assertIsNone(x())
+        fix(4.1)
+        self.assertEqual(x(), .3)
+        # FAST-LIO comes back where it now stands, near its former origin or far from it, after a gap or at once.
+        for at, now_x in ((12., .02), (1.4, 3.)):
+            nav = localized()
+            start()
+            odom(at, now_x)
+            tf(at + .1, 8.)
+            self.assertEqual((x(), nav.outages), (None, 2 if at > 2. else 1))
+        # A short gap, fast walking and messages that are only late are no restart.
+        nav = localized()
+        start()
+        odom(1.9, 1.2)
+        tf(2., 8.)
+        for at in (2.4, 2.9, 3.4):
+            odom(at, 1.2, now=at + .8)
+        odom(4.3, 1.2)
+        tf(2.9, 8.)
+        tf(3.8, 8.)
+        tf(4.4, 8.)
+        self.assertEqual((x(), nav.outages), (9.2, 0))
+
+    def test_delayed_sources_cannot_refresh_localization_or_travel_budget(self):
+        clock = [0]
+        nav = self._map_nav(clock)
+
+        def header(sec, frame="map"):
+            return SimpleNamespace(frame_id=frame, stamp=SimpleNamespace(sec=sec, nanosec=0))
+
+        def odom(sec, x):
+            clock[0] = sec * 1_000_000_000
+            nav._odom(SimpleNamespace(header=header(sec, "odom"), child_frame_id="base_footprint",
+                                      pose=pose_at(x, 0.)))
+
+        def tf(sec):
+            clock[0] = sec * 1_000_000_000
+            tr = SimpleNamespace(header=header(sec), child_frame_id="odom",
+                                 transform=SimpleNamespace(translation=SimpleNamespace(x=0., y=0., z=0.),
+                                                           rotation=SimpleNamespace(x=0., y=0., z=0., w=1.)))
+            nav._tf(SimpleNamespace(transforms=[tr]))
+
+        def fix(sec, variance=.01, *, at=None):
+            clock[0] = (sec if at is None else at) * 1_000_000_000
+            cov = [0.] * 36
+            for i in (0, 7, 35):
+                cov[i] = variance
+            nav._fix(SimpleNamespace(header=header(sec), pose=SimpleNamespace(
+                covariance=cov, pose=SimpleNamespace(position=SimpleNamespace(x=0., y=0., z=0.)))))
+
+        odom(2, 0.)
+        tf(2)
+        fix(2)
+        self.assertIsNotNone(nav.fixed_at)
+        for sec, x in ((3, 0.), (4, .3), (5, .6), (6, .9), (7, 1.2)):
+            odom(sec, x)
+        self.assertAlmostEqual(nav.travel, 1.2, places=6)
+        self.assertIsNone(nav._position(time.monotonic()))
+        fixed_at, stamps = nav.fixed_at, dict(nav.stamps)
+        # A relocalization sampled long ago but delivered now must not zero the budget.
+        fix(8, at=30)
+        self.assertEqual(nav.fixed_at, fixed_at)
+        self.assertEqual(nav.travel, 1.2)
+        self.assertEqual(nav.stamps, stamps)
+        self.assertIsNone(nav._position(time.monotonic()))
+        # Nor may a stale odometry or transform sample move the anchor or look fresh.
+        nav._odom(SimpleNamespace(header=SimpleNamespace(frame_id="odom", stamp=SimpleNamespace(sec=9, nanosec=0)),
+                                  child_frame_id="base_footprint",
+                                  pose=pose_at(9., 0.)))
+        self.assertEqual(nav.odom[:2], (1.2, 0.))
+        self.assertEqual(nav.odom_ns, 7_000_000_000)
+        self.assertEqual(nav.stamps, stamps)
+        tr = SimpleNamespace(header=SimpleNamespace(frame_id="map", stamp=SimpleNamespace(sec=10, nanosec=0)),
+                             child_frame_id="odom",
+                             transform=SimpleNamespace(translation=SimpleNamespace(x=5., y=0., z=0.),
+                                                       rotation=SimpleNamespace(x=0., y=0., z=0., w=1.)))
+        nav._tf(SimpleNamespace(transforms=[tr]))
+        self.assertEqual(nav.stamps, stamps)
+        # A fresh fix at the current source time is still accepted and resets the travel budget.
+        fix(30)
+        self.assertNotEqual(nav.fixed_at, fixed_at)
+        self.assertEqual(nav.travel, 0.)
+        self.assertIsNotNone(nav._position(time.monotonic()))
+
+    def test_localization_before_odometry_still_enforces_travel_budget(self):
+        clock = [1_000_000_000]
+        nav = self._map_nav(clock)
+
+        def header(sec, frame="map"):
+            clock[0] = sec * 1_000_000_000
+            return SimpleNamespace(frame_id=frame, stamp=SimpleNamespace(sec=sec, nanosec=0))
+
+        def odom(sec, x):
+            nav._odom(SimpleNamespace(header=header(sec, "odom"), child_frame_id="base_footprint",
+                                      pose=pose_at(x, 0.)))
+
+        tr = SimpleNamespace(header=header(1), child_frame_id="odom",
+                             transform=SimpleNamespace(translation=SimpleNamespace(x=0., y=0., z=0.),
+                                                       rotation=SimpleNamespace(x=0., y=0., z=0., w=1.)))
+        nav._tf(SimpleNamespace(transforms=[tr]))
+        cov = [0.] * 36
+        nav._fix(SimpleNamespace(header=header(1), pose=SimpleNamespace(
+            covariance=cov, pose=SimpleNamespace(position=SimpleNamespace(x=0., y=0., z=0.)))))
+        self.assertIsNotNone(nav.fixed_at)
+        self.assertIsNone(nav.travel_anchor)  # no odometry had arrived yet
+        odom(2, 0.)
+        self.assertEqual(nav.travel_anchor, (0., 0.))
+        odom(3, .3)
+        self.assertAlmostEqual(nav.travel, .3, places=6)
+        self.assertIsNotNone(nav._position(time.monotonic()))
+        for sec, x in ((4, .6), (5, .9), (6, 1.2), (7, 1.5)):
+            odom(sec, x)
+        self.assertAlmostEqual(nav.travel, 1.5, places=6)
+        self.assertIsNone(nav._position(time.monotonic()))
+
+    def test_database_replacement(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "map.db"
+            with self.assertRaises(OSError):
+                map_identity(path)
+            db = sqlite3.connect(path)
+            self.addCleanup(db.close)
+            db.execute("CREATE TABLE Node(id,stamp,time_enter)")
+            with self.assertRaises(ValueError):
+                map_identity(path)
+            db.execute("INSERT INTO Node VALUES (1,2.0,'first')")
+            db.commit()
+            identity = map_identity(path)
+            db.execute("UPDATE Node SET time_enter='second'")
+            db.commit()
+            self.assertNotEqual(identity, map_identity(path))
+
+
+class MapCheck(unittest.TestCase):
+    """RTAB-Map may answer its parameter service late, or not at all."""
+
+    def observer(self, kind=Localization):
+        nav = kind.__new__(kind)
+        self.requests, self.warnings = [], []
+        nav.node = SimpleNamespace(get_logger=lambda: SimpleNamespace(warning=self.warnings.append))
+        nav.params = SimpleNamespace(service_is_ready=lambda: True, call_async=lambda request: SimpleNamespace(
+            add_done_callback=self.requests.append))
+        nav._map_request = lambda: None
+        nav._clear()
+        return nav
+
+    @staticmethod
+    def reply(incremental, path=""):
+        return SimpleNamespace(result=lambda: SimpleNamespace(values=[
+            SimpleNamespace(type=4, string_value=incremental), SimpleNamespace(type=4, string_value=str(path))]))
+
+    def test_lost_reply_keeps_the_confirmation_until_it_expires(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "map.db"
+            db = sqlite3.connect(path)
+            db.execute("CREATE TABLE Node(id,stamp,time_enter)")
+            db.execute("INSERT INTO Node VALUES (1,2.0,'sim')")
+            db.commit()
+            db.close()
+            nav = self.observer()
+            nav._query_map()
+            self.requests[0](self.reply("false", path))
+            confirmed, now = nav.map_id, time.monotonic()
+            self.assertEqual(confirmed, map_identity(path))
+            self.assertEqual(nav.map_problem(now), "")
+            nav.fixed_at = now
+            nav._map_result(SimpleNamespace(result=lambda: None))
+            self.assertEqual((nav.map_id, nav.fixed_at), (confirmed, now))
+            self.assertEqual(len(self.warnings), 1)
+            self.assertIn("固定地图", nav.map_problem(now + 60.))
+            # A real answer that RTAB-Map is mapping withdraws the map at once.
+            nav._map_result(self.reply("true", path))
+            self.assertEqual((nav.map_id, nav.fixed_at), ("", None))
+            self.assertIn("固定地图", nav.map_problem(time.monotonic()))
+
+    def test_unanswered_request_is_asked_again(self):
+        nav = self.observer()
+        nav._query_map()
+        nav._query_map()
+        self.assertEqual(len(self.requests), 1)
+        nav.ask_at -= MAP_ASK_TIMEOUT + 1.
+        nav._query_map()
+        self.assertEqual(len(self.requests), 2)
+        self.assertIn("未回复", self.warnings[0])
+
+    def test_place_sensor_adds_heading_and_skips_uninitialized_odometry(self):
+        nav = self.observer(Sensor)
+        nav.odom_yaw, nav.dead_reckoning_m = 0., 5.
+        nav.now_ns = lambda: 1_000_000_000
+
+        def header(frame, nanosec):
+            return SimpleNamespace(frame_id=frame, stamp=SimpleNamespace(sec=1, nanosec=nanosec))
+
+        def odom(x, nanosec, yaw=0.):
+            return nav._odom(SimpleNamespace(
+                header=header("odom", nanosec), child_frame_id="base_footprint",
+                pose=SimpleNamespace(pose=SimpleNamespace(
+                    position=SimpleNamespace(x=x, y=0., z=0.),
+                    orientation=SimpleNamespace(x=0., y=0., z=math.sin(yaw / 2), w=math.cos(yaw / 2))))))
+
+        self.assertFalse(odom(0., 1))
+        self.assertIsNone(nav.odom)
+        self.assertIn("固定地图", nav.snapshot()[0])
+        nav.map_id, nav.mode_at = "map", time.monotonic()
+        self.assertIn("/odom", nav.snapshot()[0])
+        self.assertTrue(odom(1., 2, yaw=math.pi / 2))
+        nav._tf(SimpleNamespace(transforms=[SimpleNamespace(
+            header=header("map", 1), child_frame_id="odom", transform=SimpleNamespace(
+                translation=SimpleNamespace(x=2., y=0., z=0.),
+                rotation=SimpleNamespace(x=0., y=0., z=1., w=0.)))]))
+        self.assertIn("/localization_pose", nav.snapshot()[0])
+        nav.fixed_at = time.monotonic()
+        problem, (x, y, yaw, _) = nav.snapshot()
+        self.assertEqual(problem, "")
+        self.assertAlmostEqual(x, 1.)
+        self.assertAlmostEqual(y, 0.)
+        self.assertAlmostEqual(yaw, -math.pi / 2)
+
+
+@unittest.skipUnless(find_spec("rclpy") and find_spec("nav2_msgs") and os.environ.get("G1_NAV2_TESTS") == "1",
+                     "requires an isolated ROS 2 environment and G1_NAV2_TESTS=1")
+class Nav2Test(unittest.IsolatedAsyncioTestCase):
+    async def test_nav2_goal_stop_and_graph_exclusion(self):
+        import rclpy
+        from geometry_msgs.msg import PoseWithCovarianceStamped, TransformStamped, Twist
+        from nav2_msgs.action import NavigateToPose
+        from nav_msgs.msg import Odometry
+        from rclpy.action import ActionClient, ActionServer, CancelResponse
+        from tf2_msgs.msg import TFMessage
+
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "map.db"
+            db = sqlite3.connect(path)
+            db.execute("CREATE TABLE Node(id,stamp,time_enter)")
+            db.execute("INSERT INTO Node VALUES (1,2.0,'sim')")
+            db.commit()
+            db.close()
+            rclpy.init()
+            self.addCleanup(rclpy.shutdown)
+            rt = rclpy.create_node("rtabmap")
+            self.addCleanup(rt.destroy_node)
+            rt.declare_parameter("Mem/IncrementalMemory", False)
+            rt.declare_parameter("database_path", str(path))
+            smoother = rclpy.create_node("velocity_smoother")
+            self.addCleanup(smoother.destroy_node)
+            velocities = smoother.create_publisher(Twist, "/cmd_vel", 1)
+            recovery = rclpy.create_node("behavior_server")
+            self.addCleanup(recovery.destroy_node)
+            for _ in range(2):
+                recovery.create_publisher(Twist, "/cmd_vel", 1)
+            fixes = rt.create_publisher(PoseWithCovarianceStamped, "/localization_pose", 10)
+            odometry = rt.create_publisher(Odometry, "/odom", 10)
+            transforms = rt.create_publisher(TFMessage, "/tf", 10)
+            goals = []
+            canceled = []
+
+            def cancel(handle):
+                canceled.append(bytes(handle.goal_id.uuid).hex())
+                return CancelResponse.ACCEPT
+
+            def result(handle):
+                if handle.is_cancel_requested:
+                    handle.canceled()
+                else:
+                    handle.succeed()
+                return NavigateToPose.Result()
+
+            server = ActionServer(rt, NavigateToPose, "/navigate_to_pose", result,
+                                  handle_accepted_callback=goals.append, cancel_callback=cancel)
+            self.addCleanup(server.destroy)
+            settings = Settings("sonic", map_identity(path), {"门口": (1., 0., .5)}, (.4, 0., .6))
+            nav = Nav2(settings)
+            self.addCleanup(nav.close)
+            op = NavigationHmi()
+            body = NavigationBody(op, nav, settings)
+            self.addCleanup(body.close)
+            cmd = Twist()
+            cmd.linear.x = .2
+            fix = PoseWithCovarianceStamped()
+            fix.header.frame_id = "map"
+            tr = TransformStamped()
+            tr.header.frame_id = "map"
+            tr.child_frame_id = "odom"
+            tr.transform.rotation.w = 1.
+            odom = Odometry()
+            odom.header.frame_id = "odom"
+            odom.child_frame_id = "base_footprint"
+
+            recognized = [True]
+
+            async def until(condition, timeout=5):
+                deadline = time.monotonic() + timeout
+                while not condition():
+                    if time.monotonic() > deadline:
+                        self.fail(f"{nav.snapshot()} {op.calls[-4:]} {body.actions}")
+                    fix.header.stamp = tr.header.stamp = odom.header.stamp = rt.get_clock().now().to_msg()
+                    if recognized[0]:
+                        fixes.publish(fix)
+                    transforms.publish(TFMessage(transforms=[tr]))
+                    odometry.publish(odom)
+                    velocities.publish(cmd)
+                    for goal in goals:
+                        if goal.is_active and not goal.is_cancel_requested:
+                            goal.publish_feedback(NavigateToPose.Feedback())
+                    for _ in range(4):
+                        rclpy.spin_once(rt, timeout_sec=0.)
+                    await body.poll()
+                    await asyncio.sleep(.01)
+
+            await until(lambda: body.available("navigate_place"))
+            self.assertFalse(op.calls)
+            # The sources were silent and may have restarted: their poses alone count again only after a new fix.
+            recognized[0], outages = False, nav.snapshot().outages
+            await asyncio.sleep(1.3)
+            await until(lambda: nav.snapshot().outages > outages)
+            await until(lambda: min(nav.odom[2], nav.transform[3]) > time.monotonic() - .1)
+            self.assertIsNone(nav.snapshot().pose)
+            recognized[0] = True
+            await until(lambda: body.available("navigate_place"))
+            duplicate = ActionServer(smoother, NavigateToPose, "/navigate_to_pose", result)
+            try:
+                await until(lambda: "目标服务" in nav.snapshot().problem)
+                self.assertFalse(body.available("navigate_place"))
+            finally:
+                duplicate.destroy()
+            await until(lambda: body.available("navigate_place"))
+            listener = smoother.create_subscription(Twist, "/cmd_vel", lambda msg: None, 1)
+            await until(lambda: "不独占" in nav.snapshot().problem)
+            smoother.destroy_subscription(listener)
+            await until(lambda: body.available("navigate_place"))
+            other_publisher = rt.create_publisher(Twist, "/cmd_vel", 1)
+            await until(lambda: "发布者" in nav.snapshot().problem)
+            rt.destroy_publisher(other_publisher)
+            await until(lambda: body.available("navigate_place"))
+            await body.arm_navigation()
+            peer = object()
+            lease = await body.command(peer, "lease.acquire", {})
+
+            async def submit(key):
+                await body.command(peer, "lease.renew", {"epoch": lease["epoch"]})
+                await body.command(peer, "action.submit", dict(action_key=key, capability_id="navigate_place",
+                                   epoch=lease["epoch"], args={"place": "门口"}))
+                await until(lambda: any(op.speeds) and op.speeds[-1][0] == .2)
+
+            await submit("first")
+            self.assertEqual(goals[0].request.pose.pose.position.x, 1.)
+            self.assertEqual(goals[0].request.pose.header.frame_id, "map")
+            self.assertEqual(bytes(goals[0].goal_id.uuid).hex(), body.goal)
+            await body.command(peer, "action.cancel", {"action_key": "first"})
+            await until(lambda: goals[0].is_cancel_requested)
+            self.assertFalse(body.state()["stopped"])
+            goals[0].execute()
+            await until(lambda: not body.active)
+            self.assertEqual(body.actions["first"]["code"], "brain_cancel")
+            self.assertTrue(body.actions["first"]["halted"])
+
+            await submit("second")
+            own = body.goal
+            other = ActionClient(rt, NavigateToPose, "/navigate_to_pose")
+            self.addCleanup(other.destroy)
+            self.assertTrue(other.wait_for_server(timeout_sec=1.))
+            other.send_goal_async(NavigateToPose.Goal())
+            await until(lambda: len(goals) == 3 and goals[1].is_cancel_requested)
+            self.assertFalse(body.authorized)
+            self.assertEqual(canceled, [bytes(goals[0].goal_id.uuid).hex(), own])
+            self.assertFalse(goals[2].is_cancel_requested)
+            self.assertEqual(op.speeds[-1], (0., 0., 0.))
+            goals[1].execute()
+            goals[2].execute()
+            await until(lambda: not body.active)
+            self.assertFalse(body.latch)
