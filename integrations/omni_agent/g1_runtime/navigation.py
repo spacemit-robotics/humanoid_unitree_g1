@@ -23,7 +23,9 @@ GRANT_WAIT_S = 2.  # time allowed for the joints to become quiet enough for a vo
 HANDBACK_S = 2.  # time allowed for the service to finish a gesture's handover
 VOICE_REFRESH_S = .2  # the service ends a voice session that stays silent for one second
 COMMAND_AGE = .15  # longest validity of one forwarded non-zero command
+MIN_COMMAND = .05  # shortest validity of a forwarded command; less is sent as zero
 MAX_DURATION = 180
+MAX_PLACES = 100
 ARRIVAL_WAIT_S = .5  # time allowed for one observation sampled after the handover to arrive
 TERMINAL = {"succeeded", "canceled", "aborted", "rejected"}
 ZERO = (0., 0., 0.)
@@ -62,15 +64,17 @@ class Settings:
         limits = data.get("limits")
         if (data.keys() - OPTIONAL != REQUIRED
                 or not all(isinstance(data[k], str) and data[k].strip() for k in ("policy", "map_id"))
-                or not isinstance(places, dict) or len(places) > 100
+                or not isinstance(places, dict)
                 or not all(name.strip() == name and 0 < len(name) <= 48 and name.isprintable()
                            and vector(point) for name, point in places.items())
                 or not vector(limits) or min(limits) < 0 or not limits[0] or not limits[2]):
             raise ValueError("请配置行走策略、地图标识、三轴限幅和有效的命名地点")
+        if len(places) > MAX_PLACES:
+            raise ValueError(f"最多 {MAX_PLACES} 个地点，现在有 {len(places)} 个")
         extra = dict(
             min_angular_velocity=(data.get("min_angular_velocity", .3), 0., limits[2]),
             allow_reverse=(data.get("allow_reverse", False), None, None),
-            velocity_ttl_s=(data.get("velocity_ttl_s", .5), 1e-3, 2.),
+            velocity_ttl_s=(data.get("velocity_ttl_s", .5), 2 * MIN_COMMAND, 2.),
             dead_reckoning_m=(data.get("dead_reckoning_m", 5.), 1e-3, 100.),
             arrival_tolerance_m=(data.get("arrival_tolerance_m", .3), 1e-3, 2.),
             cancel_timeout_s=(data.get("cancel_timeout_s", 2.), 1e-3, 30.),
@@ -79,7 +83,8 @@ class Settings:
         for key, (value, low, high) in extra.items():
             ok = type(value) is bool if key == "allow_reverse" else number(value, low, high)
             if not ok:
-                raise ValueError(f"导航配置 {key} 无效")
+                allowed = "true 或 false" if key == "allow_reverse" else f"{low:g} 到 {high:g}"
+                raise ValueError(f"导航配置 {key} 无效，须为 {allowed}")
         return cls(data["policy"], data["map_id"], {p: tuple(v) for p, v in places.items()}, tuple(limits),
                    **{key: (value if key == "allow_reverse" else float(value))
                       for key, (value, _, _) in extra.items()})
@@ -266,6 +271,10 @@ class NavigationBody(Body):
             return f"导航授权已收回：{self.withdrawn}，要操作员重新授权"
         return "还没有授权导航，要操作员授权"
 
+    def _restarted(self, snap):
+        """Why the operator's authorization does not cover the localization in this snapshot, or ""."""
+        return "定位中断过" if snap.outages != self.outages else ""
+
     def _interruption(self):
         """Why navigation must stop although our authority revision still holds, or ""."""
         if self.closing:
@@ -361,13 +370,15 @@ class NavigationBody(Body):
         axes = ZERO
         ttl = min(COMMAND_AGE, self.cfg.velocity_ttl_s, self.deadline - now)
         if (sample and sample.goal == self.goal == snap.goal and snap.state == "running"
-                and not self.issue() and not snap.issue(self.cfg.map_id, self.goal) and vector(sample.axes)
+                and not self.issue() and not snap.issue(self.cfg.map_id, self.goal)
+                and not self._restarted(snap) and vector(sample.axes)
                 and 0 <= now - sample.at < self.cfg.velocity_ttl_s):
             ttl = min(ttl, self.cfg.velocity_ttl_s - (now - sample.at))
-            if ttl >= .05:
+            if ttl >= MIN_COMMAND:
                 axes = shape(sample.axes, self.cfg.limits, min_angular_velocity=self.cfg.min_angular_velocity,
                              allow_reverse=self.cfg.allow_reverse)
-        await self.op.request("velocity", vx=axes[0], vy=axes[1], wz=axes[2], valid_for_ms=max(50, int(ttl * 1000)))
+        await self.op.request("velocity", vx=axes[0], vy=axes[1], wz=axes[2],
+                              valid_for_ms=int(max(MIN_COMMAND, ttl) * 1000))
 
     async def _begin(self):
         if not self.can_start() or self.op.status["automation"]["revision"] != self.revision:
@@ -380,6 +391,10 @@ class NavigationBody(Body):
         if (not self._owns() or not self.authorized or self.closing or self.issue()
                 or not self.resting or not self.available(CAPABILITY)):
             self.disarm()
+            return
+        if why := self._restarted(self.nav.snapshot()):  # while control was being acquired
+            self.cancel("blocked")
+            self.disarm(why)
             return
         self.last_renew = time.monotonic()
         goal = uuid.uuid4().hex
@@ -401,11 +416,7 @@ class NavigationBody(Body):
             if self.authorized and not self.performing:
                 if self.manual or not self._same_authority():
                     self.disarm()
-                elif self.nav.snapshot().outages != self.outages:
-                    if self.active:
-                        self.cancel("blocked")
-                    self.disarm("定位中断过")
-                elif why := self._interruption():
+                elif why := self._restarted(self.nav.snapshot()) or self._interruption():
                     if self.active:
                         self.cancel("blocked")
                     self.disarm(why)

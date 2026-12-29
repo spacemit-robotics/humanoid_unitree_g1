@@ -5,6 +5,7 @@
 
 import argparse
 import asyncio
+from contextlib import contextmanager
 import fcntl
 import getpass
 import json
@@ -344,6 +345,7 @@ MARK_PLACE = "机器人站到位后执行 g1-agent place add 地名，再执行�
 def places_problems(nav):
     from g1_runtime import places
     from g1_runtime.localization import map_identity
+    from g1_runtime.navigation import Settings
 
     try:
         data = places.read(nav["places"])
@@ -353,6 +355,10 @@ def places_problems(nav):
         return ["还没有标过地点"]
     if not data["map_id"]:
         return ["地点文件没有绑定地图，请重新标地点"]
+    try:
+        Settings.load(nav["places"])  # what the session loads, checked before anything is stopped for it
+    except (OSError, ValueError) as error:
+        return [f"地点文件不可用：{error}"]
     try:
         identity = map_identity(nav["database"])
     except (OSError, ValueError, sqlite3.Error) as error:
@@ -483,6 +489,20 @@ def _spawn(command, env, log, popen):
     with open(log, "ab") as stream:
         return popen(command, env=env, stdin=subprocess.DEVNULL, stdout=stream, stderr=subprocess.STDOUT,
                      start_new_session=True, close_fds=True)
+
+
+@contextmanager
+def stack_lock():
+    """One nav up or nav down at a time. Each acts on what it found running when it began."""
+    state = STATE / NAV_STATE
+    state.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with (state / "stack.lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise ValueError("另一个终端正在执行 nav up 或 nav down。"
+                             "等它结束，或者在那个终端按 Ctrl+C，再执行") from None
+        yield
 
 
 EXPIRE_S = 25.  # DDS forgets a program that was killed after 20 seconds
@@ -782,11 +802,10 @@ def run_nav(args):
     site = private_site(args.site)
     nav = nav_config(site)
     env = ros_environment(nav)
-    if name == "up":
-        return nav_up(site, nav, env)
     if name == "status":
         return 0 if nav_status(nav, env) else 1
-    return nav_down(nav, env)
+    with stack_lock():
+        return nav_up(site, nav, env) if name == "up" else nav_down(nav, env)
 
 
 SITE_ACTIONS = {"init", "prepare", "check", "install", "enable", "rollback"}

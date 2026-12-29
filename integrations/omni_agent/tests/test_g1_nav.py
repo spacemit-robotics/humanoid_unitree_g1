@@ -696,6 +696,28 @@ class Listen(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.up(voice=False, probe=(False, ["缺 Nav2"], []))
 
+    def test_up_checks_the_whole_place_file_before_it_stops_voice_actions(self):
+        path = self.site / "places.toml"
+        text = path.read_text()
+        many = text + "".join(f"P{i} = [1.0, 2.0, 0.0]\n" for i in range(100))
+        for bad, why in (("velocity_ttl_s = 0.04\n" + text, "velocity_ttl_s"), (many, "最多 100 个地点")):
+            path.write_text(bad)
+            with contextlib.redirect_stdout(io.StringIO()) as output:
+                code, log = self.up(voice=False)
+            self.assertEqual((code, log["run"], log["popen"]), (1, [], []))
+            self.assertIn(why, output.getvalue())
+
+    def test_only_one_terminal_starts_or_stops_the_stack(self):
+        def nav(name):
+            return g1_ctl.main(["nav", "--site", str(self.site), name])
+
+        with patch.object(g1_ctl, "nav_up", side_effect=lambda *args: nav("down")), \
+             patch.object(g1_ctl, "nav_down", return_value=0) as down:
+            with self.assertRaisesRegex(ValueError, "另一个终端"):
+                nav("up")
+            down.assert_not_called()
+            self.assertEqual(nav("down"), 0)  # free again, although nav up failed
+
     def test_up_reports_a_session_that_exits(self):
         cwd = os.getcwd()
         self.addCleanup(os.chdir, cwd)

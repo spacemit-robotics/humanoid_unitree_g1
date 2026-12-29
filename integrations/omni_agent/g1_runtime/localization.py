@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Read-only map pose shared by the navigation adapter and the place marker. ROS loads on observe()."""
 
+from collections import deque
 import math
 from pathlib import Path
 import sqlite3
@@ -74,7 +75,8 @@ class Localization:
         self.odom = self.transform = None
         self.odom_ns = 0
         self.fixed_at = None  # monotonic time of the last accepted localization pose
-        self.travel, self.travel_anchor = 0., None  # odometry distance since that pose
+        self.travel, self.travel_anchor = 0., None  # odometry distance since that pose was sampled
+        self.steps = deque()  # (stamp, distance) for as long as a late localization pose may reach back
         self.map_id, self.mode_at = "", -math.inf
         self.asked, self.ask_at = None, 0.  # the map request waiting for an answer
 
@@ -105,6 +107,7 @@ class Localization:
     def _forget_fix(self):
         """The robot has to be recognized again, and an authorization that relied on the old fix ends."""
         self.fixed_at, self.travel, self.travel_anchor = None, 0., None
+        self.steps.clear()
         self.outages += 1
 
     def _continues(self, key, header, xy=(0., 0.)):
@@ -126,18 +129,18 @@ class Localization:
             return False
         self._continues("odom", msg.header, (p.x, p.y))
         if self._fresh("odom", msg.header) and self._advances("odom", msg.header):
-            if self.fixed_at is not None:
-                if self.travel_anchor is None:
-                    # Localization arrived before odometry: anchor on the first odometry after it.
-                    self.travel_anchor = (p.x, p.y)
-                else:
-                    # Standing still sways: only distance from the last anchor counts as travel.
-                    step = math.hypot(p.x - self.travel_anchor[0], p.y - self.travel_anchor[1])
-                    if step >= TRAVEL_STEP_M:
-                        self.travel += step
-                        self.travel_anchor = (p.x, p.y)
             self.odom = p.x, p.y, self._taken_at(msg.header)
             self.odom_ns = self._stamp_ns(msg.header)
+            if self.travel_anchor is None:
+                self.travel_anchor = (p.x, p.y)
+            # Standing still sways: only distance from the last anchor counts as travel.
+            step = math.dist(self.travel_anchor, (p.x, p.y))
+            if step >= TRAVEL_STEP_M:
+                self.travel += step
+                self.travel_anchor = (p.x, p.y)
+                self.steps.append((self.odom_ns, step))
+                while self.steps[0][0] < self.odom_ns - MAX_AGE_NS["fix"] - FUTURE_NS:
+                    self.steps.popleft()
             return True
         return False
 
@@ -160,11 +163,10 @@ class Localization:
                 and localized_pose(msg.pose.covariance, self.max_pose_variance)
                 and self._stamp_ns(msg.header) >= self.outage_ns  # an older image was matched in the old origin
                 and self._fresh("fix", msg.header) and self._advances("fix", msg.header)):
-            now = time.monotonic()
-            self.fixed_at = now
-            # Anchor on the latest odometry only while it is still fresh; otherwise the next one anchors.
-            fresh = self.odom if self.odom and now - self.odom[2] <= .5 else None
-            self.travel, self.travel_anchor = 0., fresh[:2] if fresh else None
+            self.fixed_at = time.monotonic()
+            # The robot kept walking between the image and the arrival of the pose found in it.
+            taken = self._stamp_ns(msg.header)
+            self.travel = sum(step for at, step in self.steps if at > taken)
 
     def _position(self, now):
         # A good fix is trusted until odometry travels too far without another one.

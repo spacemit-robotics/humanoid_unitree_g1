@@ -7,7 +7,7 @@ from pathlib import Path
 import tempfile
 
 from .compat import tomllib
-from .navigation import OPTIONAL, REQUIRED, vector
+from .navigation import MAX_PLACES, OPTIONAL, REQUIRED, vector
 from .toml_writer import toml_value
 
 HEADER = "# G1 place file. Managed by `g1-agent place`; map_id binds places to the map database.\n"
@@ -93,6 +93,8 @@ def add_place(path, name, x, y, yaw, map_id):
     path = Path(path)
     data = read(path)
     _bind(data, map_id, path)
+    if name not in data["places"] and len(data["places"]) >= MAX_PLACES:
+        raise ValueError(f"最多 {MAX_PLACES} 个地点，请先删除不用的")
     data["map_id"] = map_id
     data["places"][name] = [float(x), float(y), float(yaw)]
     write(path, data)

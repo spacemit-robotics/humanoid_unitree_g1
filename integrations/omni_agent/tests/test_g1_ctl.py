@@ -15,6 +15,7 @@ from unittest.mock import patch
 import g1_ctl
 import g1_site
 from g1_runtime import places
+from g1_runtime.navigation import Settings
 
 
 class PlaceFile(unittest.TestCase):
@@ -63,6 +64,20 @@ class PlaceFile(unittest.TestCase):
             extra.write_text('policy = "p"\nlimits = [0.3, 0.0, 0.5]\ncustom = 1\n[places]\n')
             with self.assertRaises(ValueError):
                 places.render(places.read(extra))
+
+    def test_the_place_list_has_the_length_the_session_accepts(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "places.toml"
+            places.create(path, "walk", (0.3, 0.0, 0.5))
+            data = places.read(path)
+            data.update(map_id="m", places={f"P{i}": [1.0, 2.0, 0.0] for i in range(100)})
+            places.write(path, data)
+            before = path.read_text()
+            with self.assertRaisesRegex(ValueError, "最多 100 个地点"):
+                places.add_place(path, "B", 1.0, 2.0, 0.0, "m")
+            self.assertEqual(path.read_text(), before)
+            places.add_place(path, "P7", 3.0, 2.0, 0.0, "m")
+            self.assertEqual(Settings.load(path).places["P7"], (3.0, 2.0, 0.0))
 
     def test_optional_keys_survive_rewrite(self):
         with tempfile.TemporaryDirectory() as tmp:

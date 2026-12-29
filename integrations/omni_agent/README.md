@@ -223,7 +223,7 @@ allow_reverse = false       # 不允许倒车
 arrival_tolerance_m = 0.3   # 离目标多近算到达
 dead_reckoning_m = 5.0      # 离上次认出位置走多远还没有再认出，就停下
 max_pose_variance = 1.0     # 定位结果的方差上限，超过就不采信
-velocity_ttl_s = 0.5        # 丢弃早于此时间的 Nav2 速度
+velocity_ttl_s = 0.5        # 丢弃早于此时间的 Nav2 速度，0.1 到 2 秒
 cancel_timeout_s = 2.0      # 取消后多久没停稳就锁存
 ```
 

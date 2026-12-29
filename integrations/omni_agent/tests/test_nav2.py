@@ -393,6 +393,31 @@ class MapTest(unittest.TestCase):
         self.assertEqual(nav.travel, 0.)
         self.assertIsNotNone(nav._position(time.monotonic()))
 
+    def test_a_late_localization_keeps_what_was_walked_since_its_image(self):
+        clock = [0]
+        nav = self._map_nav(clock)
+
+        def header(ms, frame):
+            return SimpleNamespace(frame_id=frame, stamp=SimpleNamespace(sec=ms // 1000, nanosec=ms % 1000 * 1_000_000))
+
+        def walk(start, end):
+            for ms in range(start, end, 100):  # 0.6 m/s
+                clock[0] = ms * 1_000_000
+                nav._odom(SimpleNamespace(header=header(ms, "odom"), child_frame_id="base_footprint",
+                                          pose=pose_at(ms * .0006, 0.)))
+
+        def fix(ms):
+            nav._fix(SimpleNamespace(header=header(ms, "map"), pose=SimpleNamespace(
+                covariance=[.01] * 36, pose=pose_at(0., 0.).pose)))
+
+        walk(1000, 6000)
+        fix(4000)
+        self.assertAlmostEqual(nav.travel, 1.14, delta=.12)
+        fix(5900)
+        self.assertAlmostEqual(nav.travel, 0., delta=.12)
+        walk(6000, 20_000)
+        self.assertLess(len(nav.steps), 30)  # only as far back as a localization may reach
+
     def test_localization_before_odometry_still_enforces_travel_budget(self):
         clock = [1_000_000_000]
         nav = self._map_nav(clock)

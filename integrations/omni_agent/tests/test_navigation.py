@@ -172,7 +172,8 @@ class NavigationTests(unittest.IsolatedAsyncioTestCase):
             for extra in ("unknown = 1\n", 'allow_reverse = "yes"\n', "allow_reverse = 1\n",
                           "min_angular_velocity = -0.1\n", "min_angular_velocity = 0.6\n",
                           "min_angular_velocity = true\n", "velocity_ttl_s = 0\n", "velocity_ttl_s = nan\n",
-                          "velocity_ttl_s = 10\n", "dead_reckoning_m = 0\n", "arrival_tolerance_m = -1\n",
+                          "velocity_ttl_s = 10\n", "velocity_ttl_s = 0.05\n", "dead_reckoning_m = 0\n",
+                          "arrival_tolerance_m = -1\n",
                           "cancel_timeout_s = 0\n", "max_pose_variance = 0\n"):
                 with self.subTest(extra=extra), self.assertRaises(ValueError):
                     load(extra)
@@ -519,6 +520,39 @@ class NavigationTests(unittest.IsolatedAsyncioTestCase):
         await self.settle()
         self.assertFalse(self.body.authorized)
         self.assertEqual(self.nav.cancels, [self.nav.goal])
+
+    def restart_localization_during(self, name):
+        """The localization starts over and recovers while the operator service still answers one request."""
+        request = self.op.request
+
+        async def slow(op, **args):
+            result = await request(op, **args)
+            if op == name:
+                self.nav.outages += 1
+            return result
+
+        self.op.request = slow
+
+    async def test_localization_that_restarts_during_renewal_stops_the_same_turn(self):
+        await self.start()
+        self.nav.move(.2, 0., 0.)
+        self.body.last_renew = 0.
+        self.restart_localization_during("renew")
+        await self.body.poll()
+        self.assertEqual(self.op.speeds[-1], (0., 0., 0.))
+        await self.settle()
+        self.assertFalse(self.body.authorized)
+        self.assertIn("定位中断过", self.body.state()["ownership_reason"])
+
+    async def test_localization_that_restarts_during_acquisition_sends_no_goal(self):
+        await self.prepare()
+        self.restart_localization_during("acquire")
+        await self.send("action.submit", **self.action)
+        await self.settle()
+        self.assertEqual((self.nav.starts, self.body.authorized), ([], False))
+        self.assertFalse(any(any(axes) for axes in self.op.speeds))
+        self.assertFalse(self.op.status["owns_control"])
+        self.assertIn("定位中断过", self.body.state()["ownership_reason"])
 
     async def test_expiry_closes_before_another_velocity(self):
         await self.start()
