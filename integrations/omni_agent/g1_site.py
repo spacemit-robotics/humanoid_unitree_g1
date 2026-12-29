@@ -361,10 +361,14 @@ def enable(site, *, units_dir=None, run=subprocess.run, restart=True):
     run(["systemctl", "--user", "daemon-reload"], check=True)
     run(["systemctl", "--user", "enable", "g1-agent.service"], check=True)
     if restart:
-        services = ["g1-agent.service", "g1-agent-voice.service"]
-        if "g1-agent-asr.service" in installed and local_qwen(current):
-            services.append("g1-agent-asr.service")
+        services, asr = ["g1-agent.service", "g1-agent-voice.service"], "g1-agent-asr.service"
+        unused = asr in installed and not local_qwen(current)
+        if asr in installed and not unused:
+            services.append(asr)
         run(["systemctl", "--user", "restart", *services], check=True)
+        if unused:
+            # Nothing else ends it, and it keeps the model in memory.
+            run(["systemctl", "--user", "stop", asr], check=True)
         print("已链接并启用用户服务，已重启 " + " ".join(services))
     else:
         print("已链接并启用用户服务，未重启服务")

@@ -81,8 +81,9 @@ def create(path, policy, limits):
 def _bind(data, map_id, path):
     if not map_id:
         raise ValueError("未读取到当前定位地图标识")
-    if data["map_id"] and data["map_id"] != map_id:
-        raise ValueError(f"{path} 绑定的地图与当前定位数据库不同，未修改；请核对或换新文件后重新标定")
+    # Without places nothing depends on the former map.
+    if data["places"] and data["map_id"] and data["map_id"] != map_id:
+        raise ValueError(f"{path} 里的地点是在另一张地图上标的，未修改；请核对地图，或删光旧地点后重新标")
 
 
 def add_place(path, name, x, y, yaw, map_id):

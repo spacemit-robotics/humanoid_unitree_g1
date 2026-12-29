@@ -74,13 +74,13 @@ class Nav2(Localization):
         with self.lock:
             return self.state
 
-    def start(self, goal, pose, map_id, outages):
-        """Queue a goal. It is sent only while the localization is still the authorized one, see Snapshot.restarted."""
+    def start(self, goal, pose, map_id, basis):
+        """Queue a goal. It is sent only while the authorization given on this basis holds, see Snapshot.lapsed."""
         with self.lock:
-            if why := self.state.issue(map_id) or self.state.restarted(outages):
+            if why := self.state.issue(map_id) or self.state.lapsed(basis):
                 raise Rejected(why)
             self.state = replace(self.state, goal=goal, state="sending", sample=None)
-            self.request = (goal, pose, map_id, outages)
+            self.request = (goal, pose, map_id, basis)
 
     def cancel(self, goal):
         with self.lock:
@@ -127,12 +127,12 @@ class Nav2(Localization):
         if self.snapshot().goal == goal:
             self.feedback_at = time.monotonic()
 
-    def _send(self, goal, target, map_id, outages):
+    def _send(self, goal, target, map_id, basis):
         snap = self.snapshot()
         if snap.state == "canceling":
             self._finish(goal, "canceled")
             return
-        if snap.issue(map_id, goal) or snap.restarted(outages):
+        if snap.issue(map_id, goal) or snap.lapsed(basis):
             self._finish(goal, "rejected")
             return
         x, y, yaw = target
@@ -155,9 +155,9 @@ class Nav2(Localization):
         self.active = {goal for goal, status in live.items() if status != 3}
         with self.lock:
             foreign = bool(live.keys() - {self.state.goal})
-            if self.state.pending:
-                foreign |= self.state.foreign  # a short-lived foreign goal must still revoke the action
+            # Counted, because a short-lived foreign goal must still end the authorization.
             self.state = replace(self.state, foreign=foreign,
+                                 intrusions=self.state.intrusions + (foreign and not self.state.foreign),
                                  sample=self.state.sample if self.active == {self.state.goal} else None)
 
     def _velocity(self, msg, info):

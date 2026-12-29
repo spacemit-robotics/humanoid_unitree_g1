@@ -23,12 +23,12 @@ class SimulatedNavigation:
         self.valid_until = None  # fixed time the localization expires when set
         self.auto_cancel = True
         self.sample = None
-        self.outages = 0
+        self.outages = self.intrusions = 0
         self.pose_ns = None  # fixed source stamp of the pose observation when set
 
-    def start(self, goal, pose, map_id, outages):
+    def start(self, goal, pose, map_id, basis):
         assert map_id == self.map_id
-        if why := self.snapshot().restarted(outages):
+        if why := self.snapshot().lapsed(basis):
             raise Rejected(why)
         self.goal = goal
         self.starts.append((goal, pose))
@@ -53,7 +53,7 @@ class SimulatedNavigation:
             pose = (*self.xy, now - self.age)
             pose_ns = self.pose_ns if self.pose_ns is not None else time.monotonic_ns() - int(self.age * 1e9)
         return Snapshot(now, self.problem, self.map_id, pose, self.foreign, self.goal, self.state, self.sample,
-                        pose_ns=pose_ns, valid_until=valid_until, outages=self.outages)
+                        pose_ns=pose_ns, valid_until=valid_until, outages=self.outages, intrusions=self.intrusions)
 
     def move(self, *axes):
         self.sample = Velocity(self.goal, time.monotonic(), axes)

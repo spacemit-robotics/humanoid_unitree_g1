@@ -65,6 +65,17 @@ class PlaceFile(unittest.TestCase):
             with self.assertRaises(ValueError):
                 places.render(places.read(extra))
 
+    def test_a_list_without_places_can_be_used_for_another_map(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "places.toml"
+            places.create(path, "walk", (0.3, 0.0, 0.5))
+            places.add_place(path, "A", 1.0, 2.0, 0.0, "old")
+            with self.assertRaisesRegex(ValueError, "另一张地图"):
+                places.add_place(path, "B", 3.0, 4.0, 0.0, "new")
+            places.remove_place(path, "A")
+            places.add_place(path, "B", 3.0, 4.0, 0.0, "new")
+            self.assertEqual((places.read(path)["map_id"], places.read(path)["policy"]), ("new", "walk"))
+
     def test_the_place_list_has_the_length_the_session_accepts(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "places.toml"
@@ -206,6 +217,20 @@ class Enable(unittest.TestCase):
             again = []
             g1_site.enable(site, units_dir=units, run=lambda *a, **k: again.append(a[0]), restart=False)
             self.assertEqual(len(again), 2)
+
+    def test_local_recognition_runs_only_while_the_configuration_uses_it(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            site, calls = self.build(tmp), []
+            (site / "g1-agent-asr.service").write_text("[Unit]\n")
+            asr, both = "g1-agent-asr.service", ["g1-agent.service", "g1-agent-voice.service"]
+            for local, last in ((True, ["restart", *both, asr]), (False, ["stop", asr])):
+                with patch.object(g1_site, "local_qwen", return_value=local):
+                    g1_site.enable(site, units_dir=Path(tmp) / "user", run=lambda *a, **k: calls.append(a[0]))
+                    self.assertEqual(calls[-1][2:], last)
+                    calls.clear()
+                    g1_site.enable(site, units_dir=Path(tmp) / "user", run=lambda *a, **k: calls.append(a[0]),
+                                   restart=False)
+                    self.assertEqual([call[2] for call in calls], ["daemon-reload", "enable"])
 
     def test_conflicting_file_refuses_before_systemctl(self):
         with tempfile.TemporaryDirectory() as tmp:

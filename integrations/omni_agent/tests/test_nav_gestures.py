@@ -19,7 +19,7 @@ from g1_runtime.body import Refusal
 from g1_runtime.catalog import descriptor
 from g1_runtime.compat import tomllib
 from g1_runtime.interlock import StopRecord
-from g1_runtime.navigation import GESTURES, NavigationBody, Settings
+from g1_runtime.navigation import GESTURES, Gesture, NavigationBody, Settings
 from g1_runtime.operator import Rejected
 from navigation_fixture import SimulatedNavigation
 from test_voice_actions import SimulatedHmi
@@ -470,6 +470,57 @@ class Gestures(unittest.IsolatedAsyncioTestCase):
         await self.run_until(lambda: record["finished_at"])
         self.assertEqual(record["state"], "canceled")
         self.assertTrue(self.body.stop_requested)
+
+    async def expire_while_the_navigation_link_waits(self, record):
+        """The brain stops renewing while a status request of the session hangs and the voice link still answers."""
+        refresh, answer = self.body.op.refresh, asyncio.Event()
+
+        async def slow():
+            await answer.wait()
+            await refresh()
+
+        self.body.op.refresh = slow
+        waiting = asyncio.create_task(self.body.poll())
+        await asyncio.sleep(0)
+        self.body.deadline = time.monotonic()
+        self.service.quiet = True
+        await asyncio.sleep(.3)  # enough to be granted control, switch the policy and play
+        self.assertNotIn("interaction", [op[0] for op in self.voice_ops()])
+        self.assertTrue(self.body.stop_requested)
+        answer.set()
+        await waiting
+        await self.finish(record)
+        self.assertEqual((record["state"], record["code"]), ("canceled", "lease_expired"))
+        self.assertFalse(self.service.armed)
+
+    async def test_a_lost_lease_stops_a_gesture_before_its_grant(self):
+        await self.arm()
+        self.service.quiet = False
+        record = await self.submit()
+        await self.body.poll()
+        await self.expire_while_the_navigation_link_waits(record)
+        self.assertNotIn(("web", "voice_grant"), self.service.calls)
+
+    async def test_a_lease_lost_right_after_the_grant_stops_the_gesture(self):
+        await self.arm()
+        authorize = Gesture.authorize
+
+        async def late(gesture, enable):
+            await authorize(gesture, enable)
+            self.body.deadline = time.monotonic()
+
+        with patch.object(Gesture, "authorize", late):
+            record = await self.submit()
+            await self.finish(record)
+        self.assertEqual((record["state"], record["code"]), ("canceled", "lease_expired"))
+        self.assertNotIn(("acquire",), self.voice_ops())
+        self.assertFalse(self.service.armed)
+
+    async def test_a_lost_lease_stops_a_gesture_that_has_control(self):
+        await self.arm()
+        record = await self.submit()
+        await self.run_until(lambda: ("acquire",) in self.voice_ops())
+        await self.expire_while_the_navigation_link_waits(record)
 
 
 class Launch(unittest.IsolatedAsyncioTestCase):

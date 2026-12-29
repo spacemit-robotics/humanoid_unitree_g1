@@ -210,7 +210,7 @@ g1-agent place list
 g1-agent place rm 会议室
 ```
 
-改完立即生效，不用重启，授权也不变。机器人正在走时不会更新，命令会报错，等它停下再执行一次 `nav up`。地点删光后就不能导航。地点存在 `~/.config/g1-agent/places.toml`，并绑定当前地图。换了地图，就要删掉这个文件，执行 `g1-agent place init --policy stand --limits 0.6 0 1.0` 后重新标。
+改完立即生效，不用重启，授权也不变。机器人正在走时不会更新，命令会报错，等它停下再执行一次 `nav up`。地点删光后就不能导航。地点存在 `~/.config/g1-agent/places.toml`，并绑定当前地图。换了地图，旧地点要删光重新标，在 `setup` 里换地图时会问你。
 
 限速也在这个文件里，改完要重新执行 `nav down` 和 `nav up`：
 

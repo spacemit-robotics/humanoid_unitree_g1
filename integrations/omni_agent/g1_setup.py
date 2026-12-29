@@ -225,8 +225,12 @@ def with_model(text, model):
 
 
 def key_name(url):
-    """Name of a service's key in secrets.env. Older configurations that a rollback returns to keep theirs."""
-    return "LLM_API_KEY_" + re.sub(r"[^A-Z0-9]", "_", urlsplit(url).netloc.rpartition("@")[2].upper())
+    """Name of a service's key in secrets.env. A digest tells services behind one host apart.
+
+    Configurations keep the name they were saved with, so one that a rollback returns to finds its own key.
+    """
+    host = re.sub(r"[^A-Z0-9]", "_", urlsplit(url).netloc.rpartition("@")[2].upper())
+    return f"LLM_API_KEY_{host}_{hashlib.sha256(url.encode()).hexdigest()[:8].upper()}"
 
 
 def sound_card(folder=Path("/dev/snd/by-id")):

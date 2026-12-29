@@ -27,6 +27,7 @@ from test_g1_nav import make_db
 ROOT = Path(__file__).resolve().parent.parent
 REMOTE = dict(v=1, endpoint="ws://127.0.0.1:8766", token="t", voice_token="v", navigation_token="n")
 SPV = "usb-Space_touch_Team._SPV_Composite_Device_00000000000000-03"
+DEEPSEEK_KEY = g1_setup.key_name("https://api.deepseek.com")
 
 
 class Setup(unittest.TestCase):
@@ -127,7 +128,7 @@ class Setup(unittest.TestCase):
         connection = self.site / "connection.json"
         self.assertEqual(json.loads(connection.read_text()), dict(REMOTE, endpoint="ws://10.1.2.3:8766"))
         self.assertEqual(connection.stat().st_mode & 0o777, 0o600)
-        self.assertEqual(read_env(self.site / "secrets.env"), {"LLM_API_KEY_API_DEEPSEEK_COM": "sk-1"})
+        self.assertEqual(read_env(self.site / "secrets.env"), {DEEPSEEK_KEY: "sk-1"})
         self.assertEqual(nav_config.load(self.site / "nav.toml", self.site)["database"], self.root / ".ros/office.db")
         self.assertEqual(json.loads((self.site / "draft/voicekit.json").read_text())["audio"]["speech_channel"], 2)
         self.assertEqual((self.root / ".local/bin/g1-agent").readlink(), self.root / "bin/g1-agent")
@@ -320,7 +321,7 @@ class Setup(unittest.TestCase):
 
     def test_model_is_the_users_choice_and_can_be_changed(self):
         preset = {**tomllib.loads((ROOT / "deepseek.toml").read_text())["planner"]["model"],
-                  "api_key_env": "LLM_API_KEY_API_DEEPSEEK_COM"}
+                  "api_key_env": DEEPSEEK_KEY}
         page = self.page()
         self.answer("不用大模型")
         page.edit_model()
@@ -369,9 +370,14 @@ class Setup(unittest.TestCase):
         self.assertEqual(page.run(), 0)
         self.assertEqual(pair(installed), ("https://api.deepseek.com", "sk-1"))
         self.assertEqual(pair(robot.read_text()), ("https://user@api.example.com:8443/v1", "sk-2"))
-        self.assertIn("LLM_API_KEY_API_EXAMPLE_COM_8443", read_env(secrets))
+        name = tomllib.loads(robot.read_text())["planner"]["model"]["api_key_env"]
+        self.assertRegex(name, r"^LLM_API_KEY_API_EXAMPLE_COM_8443_[0-9A-F]{8}$")
+        # Services behind one gateway differ only in the path.
+        gateway = [g1_setup.key_name(url) for url in (
+            "https://api.example.com/a/v1", "https://api.example.com/b/v1", "http://api.example.com/a/v1")]
+        self.assertEqual(len(set(gateway)), 3)
         # A name chosen by hand may belong to any service, so another service does not reuse it.
-        robot.write_text(robot.read_text().replace("LLM_API_KEY_API_EXAMPLE_COM_8443", "LLM_API_KEY"))
+        robot.write_text(robot.read_text().replace(name, "LLM_API_KEY"))
         secrets.write_text("LLM_API_KEY=sk-3\n")
         installed = robot.read_text()
         page = self.page()

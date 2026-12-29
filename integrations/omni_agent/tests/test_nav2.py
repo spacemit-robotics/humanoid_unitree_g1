@@ -62,6 +62,29 @@ class MapTest(unittest.TestCase):
         callbacks[0](SimpleNamespace(result=lambda: SimpleNamespace(status=5)))
         self.assertEqual(nav.snapshot().state, "canceled")
 
+    def test_a_foreign_goal_ends_the_authorization_but_blocks_only_while_it_lasts(self):
+        nav = Nav2.__new__(Nav2)
+        nav.lock, nav.handle, own, other = threading.Lock(), None, "ab" * 16, "cd" * 16
+        nav.state = Snapshot(time.monotonic(), map_id="map", pose=(0., 0., time.monotonic()),
+                             valid_until=time.monotonic() + 5., goal=own, state="running")
+        basis = nav.state.basis
+
+        def statuses(*goals):
+            nav._statuses(SimpleNamespace(status_list=[SimpleNamespace(status=2, goal_info=SimpleNamespace(
+                goal_id=SimpleNamespace(uuid=bytes.fromhex(goal)))) for goal in goals]))
+
+        statuses(own)
+        self.assertEqual((nav.snapshot().foreign, nav.snapshot().lapsed(basis)), (False, ""))
+        for _ in range(2):
+            statuses(own, other)
+            self.assertIn("其他导航目标", nav.snapshot().issue("map", own))
+        self.assertEqual(nav.snapshot().intrusions, 1)
+        # The last list may arrive before our own result. Nothing is published after it.
+        statuses()
+        nav._finish(own, "aborted")
+        self.assertIn("其他导航目标", nav.snapshot().lapsed(basis))
+        self.assertEqual((nav.snapshot().issue("map"), nav.snapshot().lapsed(nav.snapshot().basis)), ("", ""))
+
     def test_replayed_frames_and_pre_acceptance_velocity(self):
         nav = Nav2.__new__(Nav2)
         nav.stamps, nav.velocity_ttl_s = {}, .5
@@ -616,7 +639,7 @@ class MapCheck(unittest.TestCase):
                                  valid_until=time.monotonic() + 5., outages=1)
             nav._goal = nav._uuid = MagicMock()
             nav.client = SimpleNamespace(send_goal_async=lambda *args, **kwargs: sent.append(args) or MagicMock())
-            nav.start("ab" * 16, (1., 0., 0.), "map", 1)
+            nav.start("ab" * 16, (1., 0., 0.), "map", (1, 0))
             nav.state = replace(nav.state, outages=outages)
             nav._send(*nav.request)
             return len(sent), nav.state.state

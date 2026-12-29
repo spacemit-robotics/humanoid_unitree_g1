@@ -521,6 +521,17 @@ class NavigationTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.body.authorized)
         self.assertEqual(self.nav.cancels, [self.nav.goal])
 
+    async def test_a_foreign_goal_between_two_polls_ends_the_authorization(self):
+        await self.start()
+        self.nav.intrusions += 1
+        with self.assertLogs(level="WARNING"):
+            await self.settle()
+        self.assertEqual((self.body.authorized, self.nav.cancels), (False, [self.nav.goal]))
+        self.assertIn("其他导航目标", self.body.state()["ownership_reason"])
+        self.op.neutral_since = time.monotonic() - 1.
+        await self.body.arm_navigation()
+        self.assertTrue(self.body.authorized)
+
     def restart_localization_during(self, name):
         """The localization starts over and recovers while the operator service still answers one request."""
         request = self.op.request

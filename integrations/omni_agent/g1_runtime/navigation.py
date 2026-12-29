@@ -120,6 +120,7 @@ class Snapshot:
     pose_ns: int = 0  # source stamp of the pose observation (ROS clock nanoseconds)
     valid_until: float = -math.inf  # monotonic time odometry, map -> odom or the map confirmation expires
     outages: int = 0  # how often the localization had to start over
+    intrusions: int = 0  # how often a goal of somebody else appeared
 
     @property
     def pending(self):
@@ -141,13 +142,34 @@ class Snapshot:
             return "存在未结束的导航目标"
         return ""
 
-    def restarted(self, outages):
-        """Why an authorization given at this outage count does not cover the localization any more, or ""."""
-        return "定位中断过" if self.outages != outages else ""
+    @property
+    def basis(self):
+        """What an authorization relies on. It ends when this changes, however briefly the cause lasted."""
+        return self.outages, self.intrusions
+
+    def lapsed(self, basis):
+        """Why an authorization given on this basis has ended, or ""."""
+        outages, intrusions = basis
+        return ("定位中断过" if self.outages != outages
+                else "检测到其他导航目标" if self.intrusions != intrusions else "")
 
 
 def unverified(name):
     return dict(effects=[dict(effect=descriptor(name)["expected_effects"][0], verdict="unverified", evidence=[])])
+
+
+class Gesture(Body):
+    """One gesture on the voice role. The lease and the cancellation of the navigation session govern it."""
+
+    def __init__(self, session, operator, **options):
+        self.navigation = session
+        super().__init__(operator, **options)
+
+    def expire(self):
+        # Checked here before every step, because the session may be waiting for its own connection.
+        self.navigation.expire()
+        if self.active and self.navigation.cancel_code:
+            self.cancel(self.navigation.cancel_code)
 
 
 class NavigationBody(Body):
@@ -169,7 +191,7 @@ class NavigationBody(Body):
         self.performing = None  # task of the running gesture
         self.gesture = None  # its voice body
         self.revision = 0
-        self.outages = 0  # those of the localization that the operator authorized
+        self.basis = (0, 0)  # of the snapshot that the operator authorized
         self.goal = None
         self.closing = self.braking = False
         self.output_failed = False
@@ -299,7 +321,7 @@ class NavigationBody(Body):
             snap = self.nav.snapshot()
             if why := self.problem(snap):
                 raise Rejected(why)
-            self.outages = snap.outages
+            self.basis = snap.basis
             self.latch = None
             self.arm()
             self.revision = self.op.status["automation"]["revision"]
@@ -371,7 +393,7 @@ class NavigationBody(Body):
         ttl = min(COMMAND_AGE, self.cfg.velocity_ttl_s, self.deadline - now)
         if (sample and sample.goal == self.goal == snap.goal and snap.state == "running"
                 and not self.issue() and not snap.issue(self.cfg.map_id, self.goal)
-                and not snap.restarted(self.outages) and vector(sample.axes)
+                and not snap.lapsed(self.basis) and vector(sample.axes)
                 and 0 <= now - sample.at < self.cfg.velocity_ttl_s):
             ttl = min(ttl, self.cfg.velocity_ttl_s - (now - sample.at))
             if ttl >= MIN_COMMAND:
@@ -395,7 +417,7 @@ class NavigationBody(Body):
         self.last_renew = time.monotonic()
         goal = uuid.uuid4().hex
         try:
-            self.nav.start(goal, self.cfg.places[self.active["args"]["place"]], self.cfg.map_id, self.outages)
+            self.nav.start(goal, self.cfg.places[self.active["args"]["place"]], self.cfg.map_id, self.basis)
         except Rejected as why:
             self.cancel("blocked")
             self.disarm(str(why))
@@ -412,7 +434,7 @@ class NavigationBody(Body):
             if self.authorized and not self.performing:
                 if self.manual or not self._same_authority():
                     self.disarm()
-                elif why := self.nav.snapshot().restarted(self.outages) or self._interruption():
+                elif why := self.nav.snapshot().lapsed(self.basis) or self._interruption():
                     if self.active:
                         self.cancel("blocked")
                     self.disarm(why)
@@ -514,7 +536,7 @@ class NavigationBody(Body):
         outcome = ("failed", "blocked", True, unverified(name))
         try:
             await op.refresh()
-            body = self.gesture = Body(op, disabled=self.disabled, authorized=False, home=self.cfg.policy)
+            body = self.gesture = Gesture(self, op, disabled=self.disabled, authorized=False, home=self.cfg.policy)
             body.emit = lambda event, data: event == "action.state" and self.phase(data["state"])
             end = time.monotonic() + GRANT_WAIT_S
             while not (op.status["automation"].get("can_grant") and body.can_start()):
@@ -522,6 +544,7 @@ class NavigationBody(Body):
                     raise Rejected(op.issue() or "关节尚未静止")
                 await asyncio.sleep(.05)
                 await op.refresh()
+            self.expire()
             if self.cancel_code or op.status["automation"]["revision"] != base:
                 raise Rejected("授权前状态已变化")
             # The operator's navigation authorization covers these gestures, one grant for each.
@@ -530,7 +553,6 @@ class NavigationBody(Body):
                 raise Rejected("动作已取消")
             peer = object()
             lease = await body.command(peer, "lease.acquire", {})
-            body.deadline = math.inf  # the lease on this body governs, and is forwarded by cancel()
             await body.command(peer, "action.submit",
                                dict(action_key=key, epoch=lease["epoch"], capability_id=name, args={}))
             while body.active:
