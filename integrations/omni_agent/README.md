@@ -240,7 +240,7 @@ cancel_timeout_s = 2.0      # 取消后多久没停稳就锁存
 
 ### nav.toml
 
-`setup` 生成 `~/.config/g1-agent/nav.toml`。换地图时在 `setup` 里选，再执行 `nav down` 和 `nav up`。手动改了地点文件的路径或运控板的连接，也要这样重启会话，否则 `nav arm` 会拒绝授权。
+`setup` 生成 `~/.config/g1-agent/nav.toml`。换地图时先执行 `nav down`，在 `setup` 里选好，再执行 `nav up`。手动改了地图、地点文件的路径或运控板的连接，也要重启会话，否则 `nav arm` 会拒绝授权。
 
 ```toml
 database = "/home/bianbu/maps/office.db"  # 固定的 RTAB-Map 地图

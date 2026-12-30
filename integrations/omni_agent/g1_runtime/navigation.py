@@ -355,7 +355,7 @@ class NavigationBody(Body):
             if self.active:
                 raise Rejected("机器人正在前往地点")
             if replace(settings, places=self.cfg.places) != self.cfg:
-                raise Rejected("地图、策略或限速也改了，须重新启动会话")
+                raise Rejected("地图、策略或限速也改了，须重新启动会话：先执行 g1-agent nav down，再 nav up")
             self.cfg = settings
             self.publish_status()
 

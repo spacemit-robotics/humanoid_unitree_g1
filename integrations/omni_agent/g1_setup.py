@@ -755,6 +755,7 @@ class Setup:
                                  [("还没有试过", "先试一次，再回来保存"), ("试过，能停下", "")]) == 0:
             raise Back
         self.first = False
+        check_idle()  # again, because nav up may have been executed since this page was opened
         # Whatever is written is no longer a change, so that saving again after a failure does not repeat it.
         if self.credentials:
             _write_private(self.connection, json.dumps(self.credentials, indent=2) + "\n")
@@ -796,6 +797,19 @@ class Setup:
         return report(navigation)
 
 
+def check_idle():
+    """Refuse while the robot is in use. A navigation session keeps the map that it was started with."""
+    from g1_ctl import navigation_places, session_info
+    from g1_runtime.operator import Rejected
+
+    try:
+        info = session_info()
+    except Rejected as error:
+        raise ValueError(error) from None
+    if info and (navigation_places(info) is not None or info["state"]["active_actions"]):
+        raise ValueError("机器人正在使用中，先执行 g1-agent nav down")
+
+
 def report(navigation):
     if navigation:
         print(f"\n✓ 语音动作可以用了。{VOICE_USE}\n\n{navigation_help(navigation)}")
@@ -824,12 +838,10 @@ def main():
         sys.stdout.flush()
         os.execve(python, [str(python), str(Path(__file__).resolve())], env)
 
-    from g1_ctl import navigation_places, private_site, session_info
+    from g1_ctl import private_site
 
     site = private_site(SITE)
-    info = session_info()
-    if info and (navigation_places(info) is not None or info["state"]["active_actions"]):
-        raise ValueError("机器人正在使用中，先执行 g1-agent nav down")
+    check_idle()
     page = Setup(site, built)
     page.check()
     if page.first:

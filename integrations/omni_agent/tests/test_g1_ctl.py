@@ -374,8 +374,7 @@ class Status(unittest.TestCase):
                 self.assertFalse(check())  # it may need none
                 secrets.write_text("LLM_API_KEY=of-another-service\n")
                 secrets.chmod(0o600)
-                with self.assertRaisesRegex(ValueError, "OTHER_KEY"):
-                    check()
+                self.assertFalse(check())  # still none, whatever another service has
                 os.environ["OTHER_KEY"] = "from-the-environment"
                 self.assertEqual(check(), "from-the-environment")
                 # What the file says goes first, in the user service as well as in navigation.

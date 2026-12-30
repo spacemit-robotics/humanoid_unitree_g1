@@ -866,7 +866,7 @@ class Listen(unittest.TestCase):
             self.assertEqual(run("place", "add", "会议室", "--replace")[0], 0)
             self.assertEqual([run("nav", name)[0] for name in ("up", "status", "arm")], [0, 0, 0])
             self.assertEqual([name for name in asked if name != "status"],
-                             ["reload_places", "reload_places", "arm_navigation"])
+                             ["reload_places", "reload_places", "reload_places", "arm_navigation"])
             # A mistyped site must not authorize whatever runs, but withdrawing always works.
             asked.clear()
             (self.site / "nav.toml").unlink()
@@ -891,8 +891,8 @@ class Listen(unittest.TestCase):
                 return self.own(next(answers))
             return reply
 
-        self.assertEqual(g1_ctl.nav_arm(self.nav, ask=ask(session(), session(owned=True))), 0)
-        self.assertEqual(asked, ["status", "arm_navigation"])
+        self.assertEqual(g1_ctl.nav_arm(self.nav, ask=ask(session(), session(), session(owned=True))), 0)
+        self.assertEqual(asked, ["status", "reload_places", "arm_navigation"])
         asked.clear()
         self.assertEqual(g1_ctl.nav_arm(self.nav, ask=ask(session(owned=True))), 0)
         self.assertEqual(asked, ["status"])
@@ -911,6 +911,37 @@ class Listen(unittest.TestCase):
         asked.clear()
         self.assertEqual(g1_ctl.nav_disarm(ask=ask(session())), 0)
         self.assertEqual(asked, ["disarm"])
+
+    def test_arm_authorizes_only_the_map_and_places_of_now(self):
+        asked, refusal = [], None
+
+        async def ask(path, name):
+            asked.append(name)
+            if name == "reload_places" and refusal:
+                raise g1_ctl.Rejected(refusal)
+            return self.own(session(owned=name == "arm_navigation"))
+
+        def refused(why, *commands):
+            asked.clear()
+            with self.assertRaisesRegex((ValueError, g1_ctl.Rejected), why):
+                g1_ctl.nav_arm(nav_config.load(self.site / "nav.toml", self.site), ask=ask)
+            self.assertEqual(asked, ["status", *commands])
+
+        path = self.site / "places.toml"
+        marked = places.read(path)
+        # Another map, and what setup leaves of the places then.
+        make_db(self.site / "other.db", MAP_ID.replace(":1@", ":7@"))
+        write_nav(self.site, stop_source="remote", database=str(self.site / "other.db"))
+        refused("地图与 nav.toml 指定的数据库不同")
+        places.write(path, {**marked, "map_id": "", "places": {}})
+        refused("还没有标过地点.*place add")
+        places.write(path, marked)
+        write_nav(self.site, stop_source="remote")
+        refusal = "地图、策略或限速也改了"  # the session compares them with what it runs on
+        refused(refusal, "reload_places")
+        refusal = None
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(g1_ctl.nav_arm(self.nav, ask=ask), 0)
 
     def test_wrapper_reads_site_environment_once(self):
         fake = Path(self.tmp.name) / "python"

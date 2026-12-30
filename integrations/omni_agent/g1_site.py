@@ -121,7 +121,7 @@ def check_planner(folder, site):
     if not model:
         return os.environ.copy()
     path, key = folder.parent / "secrets.env", model.get("api_key_env", "LLM_API_KEY")
-    # Other services may need no key, or take it from the environment unless the file has one.
+    # Other services may need no key, or take it from the environment. The file goes first when it names the key.
     optional = model.get("base_url") != "https://api.deepseek.com"
     if not path.exists():
         if optional:
@@ -131,7 +131,7 @@ def check_planner(folder, site):
     if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
         raise ValueError("secrets.env 必须是当前用户的私有普通文件（0600）")
     secrets = read_env(path)
-    if optional and key not in secrets and os.environ.get(key):
+    if optional and key not in secrets:
         return os.environ.copy()
     if not secrets.get(key):  # an empty one would replace the key of the environment
         raise ValueError(f"请在 secrets.env 设置 {key}，执行 g1-agent secret")

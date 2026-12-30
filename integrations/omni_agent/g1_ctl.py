@@ -721,16 +721,20 @@ def lingering():
 
 
 def nav_arm(nav, *, ask=None):
-    """Authorize the running session, provided that it belongs to this site."""
+    """Authorize the running session for the map and the places that this site has now."""
     info = session_info(command=ask)
     if info is None or navigation_places(info) is None:
         raise ValueError("导航会话没有运行，先执行 g1-agent nav up")
     if why := other_session(info, nav["places"], nav):
         raise ValueError(why)
     if not info["state"]["owned"]:
-        info = session_info("arm_navigation", command=ask)
-        if info is None:
-            raise ValueError("导航会话刚刚退出，先执行 g1-agent nav up")
+        if problems := places_problems(nav):
+            raise ValueError("；".join(problems) + "。" + MARK_PLACE)
+        # The files may have changed since the session read them. It refuses another map, policy or speed limit.
+        for name in ("reload_places", "arm_navigation"):
+            info = session_info(name, command=ask)
+            if info is None:
+                raise ValueError("导航会话刚刚退出，先执行 g1-agent nav up")
     print("\n".join(session_rows(info)))
     return 0
 

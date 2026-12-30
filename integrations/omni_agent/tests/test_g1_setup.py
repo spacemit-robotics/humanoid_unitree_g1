@@ -23,7 +23,7 @@ from g1_runtime.compat import tomllib
 from g1_runtime.operator import Rejected
 from g1_runtime.prompts import Back
 from omni_agent.config import read_env
-from test_g1_nav import make_db
+from test_g1_nav import make_db, session
 
 ROOT = Path(__file__).resolve().parent.parent
 REMOTE = dict(v=1, endpoint="ws://127.0.0.1:8766", token="t", voice_token="v", navigation_token="n")
@@ -86,7 +86,7 @@ class Setup(unittest.TestCase):
             patcher.start()
             self.addCleanup(patcher.stop)
         self.command = Mock(return_value=subprocess.CompletedProcess([], 0))
-        for patcher in (patch("g1_ctl.lingering", return_value=False),
+        for patcher in (patch("g1_ctl.lingering", return_value=False), patch("g1_ctl.session_info", return_value=None),
                         patch.object(g1_setup.subprocess, "run", self.command)):
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -206,6 +206,25 @@ class Setup(unittest.TestCase):
         self.assertEqual((self.site / "places.toml.bak").read_text(), marked)
         self.assertIn("office.db", (self.site / "nav.toml.bak").read_text())
         self.assertEqual(nav_config.load(self.site / "nav.toml", self.site)["database"], lab)
+
+    def test_nothing_is_saved_while_the_robot_is_in_use(self):
+        self.saved()
+        self.maps("lab.db")
+        page = self.page()
+        page.check()
+        before = self.files()
+        moving = dict(state=dict(active_actions=["wave"]), capabilities=[])
+        for use, why in ((dict(return_value=session()), "nav down"), (dict(return_value=moving), "nav down"),
+                         (dict(side_effect=Rejected("可能正在退出")), "可能正在退出")):
+            # The page was opened first, and nav up was executed in another terminal.
+            self.answer(*(["导航地图", "lab.db"] if page.map.name != "lab.db" else []), "保存并启动", Back, "不保存")
+            with patch("g1_ctl.session_info", **use):
+                self.assertEqual(page.run(), 1)
+            self.assertIn(why, page.failure)
+            self.assertEqual(self.files(), before)
+        self.answer("保存并启动")
+        self.assertEqual(page.run(), 0)
+        self.assertNotEqual(self.files(), before)
 
     def test_connection_for_voice_only_is_accepted(self):
         path = self.site / "connection.json"
