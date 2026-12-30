@@ -7,7 +7,7 @@ from pathlib import Path
 import tempfile
 
 from .compat import tomllib
-from .navigation import MAX_PLACES, OPTIONAL, REQUIRED, vector
+from .navigation import MAX_PLACES, OPTIONAL, REQUIRED, Settings, vector
 from .toml_writer import toml_value
 
 HEADER = "# G1 place file. Managed by `g1-agent place`; map_id binds places to the map database.\n"
@@ -74,6 +74,10 @@ def create(path, policy, limits):
     limits = tuple(limits)
     if not vector(limits) or min(limits) < 0 or not limits[0] or not limits[2]:
         raise ValueError("limits 须为纵向、横向、角速度三个非负数，且纵向和角速度大于零")
+    slowest = Settings.min_angular_velocity
+    if limits[2] < slowest:  # navigation would refuse the file
+        raise ValueError(f"角速度上限不能小于 {slowest:g}，行走策略转不动更慢的速度。确实要更低，"
+                         f"先用 {slowest:g} 创建，再在 {path} 里把 limits 和 min_angular_velocity 一起改小")
     path.parent.mkdir(parents=True, exist_ok=True)
     write(path, {"policy": policy, "map_id": "", "limits": list(limits), "places": {}})
 

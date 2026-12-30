@@ -67,6 +67,16 @@ class PlaceFile(unittest.TestCase):
             with self.assertRaises(ValueError):
                 places.render(places.read(extra))
 
+    def test_creates_only_what_navigation_can_load(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "places.toml"
+            with self.assertRaisesRegex(ValueError, "角速度上限不能小于 0.3.*min_angular_velocity"):
+                places.create(path, "stand", (0.6, 0.0, 0.2))
+            self.assertFalse(path.exists())
+            places.create(path, "stand", (0.6, 0.0, 0.3))
+            places.add_place(path, "A", 1.0, 2.0, 0.0, "map")
+            self.assertEqual(Settings.load(path).limits, (0.6, 0.0, 0.3))
+
     def test_a_list_without_places_can_be_used_for_another_map(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "places.toml"

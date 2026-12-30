@@ -15,6 +15,7 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from unittest.mock import patch
@@ -956,6 +957,52 @@ class Listen(unittest.TestCase):
         result = subprocess.run([str(wrapper), "nav"], env=dict(env, G1_AGENT_PYTHON="/bin/false"),
                                 capture_output=True, text=True)
         self.assertEqual(result.returncode, 1)
+
+    def test_wrapper_stops_the_session_when_omni_agent_is_broken(self):
+        broken = private_dir(Path(self.tmp.name) / "broken/omni_agent")
+        (broken / "__init__.py").write_text('raise ImportError("broken")\n')
+        wrapper = ROOT.parent.parent / "scripts/g1-agent"
+        greeting = dict(type="hello", data=dict(contract="body/1"))
+        stopped = dict(type="reply", id="stop", ok=True, data=dict(latched=True, persisted=True, stopped=True))
+        with tempfile.TemporaryDirectory(dir="/tmp") as state:  # socket paths are short
+            run = private_dir(Path(state) / "g1-agent/real/run/omni-agent")
+            private_dir(Path(state) / "g1-agent/real")
+            env = {"PATH": os.environ["PATH"], "HOME": self.tmp.name, "XDG_STATE_HOME": state,
+                   "G1_AGENT_SITE": str(self.site), "G1_AGENT_PYTHON": sys.executable,
+                   "PYTHONPATH": str(broken.parent)}
+
+            def call(*command, name, replies):
+                got = []
+
+                def serve():
+                    peer, _ = server.accept()
+                    with peer, peer.makefile("rwb") as stream:
+                        for before, reply in replies:
+                            if before:
+                                got.append(stream.readline())
+                            stream.write((json.dumps(reply) + "\n").encode())
+                            stream.flush()
+
+                with socket.socket(socket.AF_UNIX) as server:
+                    server.bind(str(run / name))
+                    server.listen()
+                    server.settimeout(20)
+                    thread = threading.Thread(target=serve, daemon=True)
+                    thread.start()
+                    result = subprocess.run([str(wrapper), *command], env=env, capture_output=True, text=True)
+                    if result.returncode == 0:
+                        thread.join(5)
+                (run / name).unlink()
+                self.assertEqual(result.returncode, 0, result.stderr)
+                return got
+
+            request, = call("stop", name="body.sock", replies=[(False, greeting), (True, stopped)])
+            self.assertEqual(json.loads(request)["name"], "stop")
+            for command in (["disarm"], ["nav", "disarm"], ["nav", "--site", str(self.site), "disarm"]):
+                with self.subTest(command=command):
+                    self.assertEqual(call(*command, name="operator.sock", replies=[(True, {})]), [b"disarm\n"])
+            result = subprocess.run([str(wrapper), "nav", "up"], env=env, capture_output=True, text=True)
+            self.assertIn("请先执行 g1-agent setup", result.stderr)
 
 
 if __name__ == "__main__":
