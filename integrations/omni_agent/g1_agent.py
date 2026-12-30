@@ -104,7 +104,8 @@ async def run_agent(root, args, operator, *, navigation_body=None):
                     raise Rejected(f"地点文件不可用：{error}") from error
                 await body.reload_places(settings)
 
-            hooks = dict(arm_navigation=body.arm_navigation, reload_places=reload_places)
+            hooks = dict(arm_navigation=body.arm_navigation, reload_places=reload_places,
+                         places_file=args.navigation)
         if voice and not args.text:
             voice.activity = Activity(body)
         roles = ["core"]

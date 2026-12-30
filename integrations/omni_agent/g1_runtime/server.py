@@ -4,6 +4,7 @@
 
 import asyncio
 import json
+from pathlib import Path
 import time
 
 import aiohttp
@@ -112,7 +113,7 @@ async def operator_stop(path):
             writer.close()
 
 
-async def local_control(path, body, environment, *, arm_navigation=None, reload_places=None):
+async def local_control(path, body, environment, *, arm_navigation=None, reload_places=None, places_file=None):
     """Private operator socket. No authorization operation exists on body/1."""
     async def handle(reader, writer):
         try:
@@ -134,6 +135,8 @@ async def local_control(path, body, environment, *, arm_navigation=None, reload_
                     return
                 result = dict(environment=environment, policy=body.policy, owner=body.op.status["owner"],
                               state=body.state(), feedback=body.op.measurements(), capabilities=body.caps)
+                if places_file:  # the socket is the same for every site
+                    result["places_file"] = str(Path(places_file).resolve())
             except Rejected as exc:
                 result = dict(error=str(exc))
             except (OSError, KeyError, ValueError, asyncio.TimeoutError, aiohttp.ClientError) as exc:

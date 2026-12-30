@@ -26,7 +26,7 @@ from g1_runtime.prompts import Back, clear, pad, select, text
 
 HERE = Path(__file__).resolve().parent
 SDK = Path(*HERE.parts[:-5])  # the same depth in the source tree and in output/staging
-SITE = Path(os.environ.get("G1_AGENT_SITE") or Path.home() / ".config/g1-agent")
+SITE = Path(os.environ.get("G1_AGENT_SITE") or Path.home() / ".config/g1-agent").absolute()
 CONNECTION = ".local/state/humanoid-operator/g1/connection.json"
 ARP = Path("/proc/net/arp")  # hosts this board has talked to lately; flags 0x0 mean no answer
 OPERATOR_PORT = 8766  # default of the operator service

@@ -89,15 +89,6 @@ def probe(database, timeout=5.):
         problems = []
         if not client.server_is_ready():
             problems.append("缺少 Nav2 /navigate_to_pose 服务")
-        if not node.count_publishers("/odom"):
-            problems.append("没有 /odom 发布者（FAST-LIO 未运行）")
-        else:
-            # Samples queued while this node was busy look late, so wait for one that is fresh.
-            wait = time.monotonic() + 2.
-            while time.monotonic() < wait and odometry_problem(odometry()):
-                executor.spin_once(timeout_sec=.1)
-            if why := odometry_problem(odometry()):
-                problems.append(why)
         if not node.count_publishers(CAMERA):
             problems.append("相机没有启动，定位需要它（相机服务：sudo systemctl start g1-realsense.service）")
         if not node.count_publishers("/localization_pose"):
@@ -127,6 +118,11 @@ def probe(database, timeout=5.):
             except Exception as exc:  # service replied with an error or timed out
                 problems.append(f"读取 RTAB-Map 参数失败：{exc}")
 
+        def source_problems():
+            why = (odometry_problem(odometry()) if node.count_publishers("/odom")
+                   else "没有 /odom 发布者（FAST-LIO 未运行）")
+            return [why] if why else []
+
         def graph_problems():
             found = []
             if node.count_publishers("/navigate_to_pose/_action/status") != 1:
@@ -138,11 +134,12 @@ def probe(database, timeout=5.):
             listeners = [i.node_name for i in node.get_subscriptions_info_by_topic("/cmd_vel")]
             return found + velocity_problems(publishers, listeners, client.server_is_ready())
 
-        # Discovery is gradual: always look for a moment, and longer while the graph seems wrong.
+        # Discovery is gradual, and samples queued while this node was busy look late: always look for a moment,
+        # and longer while something seems wrong. Last, so that odometry which failed meanwhile is noticed.
         settle, wait = time.monotonic() + .5, time.monotonic() + 3.
-        while time.monotonic() < settle or (time.monotonic() < wait and graph_problems()):
+        while time.monotonic() < settle or (time.monotonic() < wait and (source_problems() or graph_problems())):
             executor.spin_once(timeout_sec=.1)
-        problems += graph_problems()
+        problems = source_problems() + problems + graph_problems()
         parts = {"FAST-LIO": node.count_publishers("/odom"),
                  "RTAB-Map": node.count_publishers("/localization_pose") or params.service_is_ready(),
                  "Nav2": client.server_is_ready() or any(

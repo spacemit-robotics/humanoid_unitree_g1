@@ -29,7 +29,7 @@ from g1_runtime.operator import Rejected
 
 HERE = PROFILE.parent
 STATE = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
-SITE = Path(os.environ.get("G1_AGENT_SITE") or Path.home() / ".config/g1-agent")
+SITE = Path(os.environ.get("G1_AGENT_SITE") or Path.home() / ".config/g1-agent").absolute()
 KEY = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 
 
@@ -104,6 +104,17 @@ def _reachable(port, timeout=.5):
         return False
 
 
+def _answers(path):
+    """Whether a program serves this socket. One that was killed leaves the file behind."""
+    with socket.socket(socket.AF_UNIX) as probe:
+        probe.settimeout(1)
+        try:
+            probe.connect(str(path))
+        except OSError:
+            return False
+    return True
+
+
 def status(site, *, connect=_reachable, command=None):
     """Print a read-only self-check and the running session status. Returns True when usable."""
     site = Path(site)
@@ -143,7 +154,8 @@ def status(site, *, connect=_reachable, command=None):
 
     runtime = json.loads((current / "voicekit.json").read_text(encoding="utf-8"))["runtime"]
     sock = Path(runtime) / "voice.sock"
-    row(sock.is_socket(), f"VoiceKit 套接字：{sock}" + ("" if sock.is_socket() else "（未运行）"))
+    answers = _answers(sock)
+    row(answers, f"VoiceKit 套接字：{sock}" + ("" if answers else "（没有响应）" if sock.is_socket() else "（未运行）"))
     if local_qwen(current):
         reachable = connect(8063)
         row(reachable, "本机 Qwen3-ASR：127.0.0.1:8063" + ("" if reachable else " 不可达"))
@@ -220,12 +232,24 @@ def measure_place(env, options):
     return *data["pose"], data["map_id"]
 
 
-def refresh_places(*, ask=None):
+def other_places(info, path):
+    """Say so when a navigation session was started with another place file than this one, or return ""."""
+    used = info.get("places_file")
+    if not used or Path(used) == Path(path).resolve():
+        return ""
+    return (f"正在运行的会话用的是另一份地点文件（{used}），去的是那里面的位置。"
+            "先执行 g1-agent nav down，再执行 g1-agent nav up")
+
+
+def refresh_places(path, *, ask=None):
     """Hand the edited place list to a running navigation session. Returns False when it keeps the old one."""
     try:
         info = session_info(command=ask)
         if info is None or navigation_places(info) is None:
             return True
+        if why := other_places(info, path):
+            print("✗ " + why)
+            return False
         info = session_info("reload_places", command=ask)
         if info is None:  # it has just ended
             return True
@@ -272,7 +296,7 @@ def run_place(args):
         places.add_place(path, args.name, x, y, yaw, map_id)
         print(f"✓ 已记录 {args.name}：x={x:.3f} y={y:.3f} yaw={yaw:.3f}")
     if Path(path).resolve() == Path(site_file).resolve():
-        return 0 if refresh_places() else 1
+        return 0 if refresh_places(path) else 1
     return 0
 
 
@@ -434,13 +458,18 @@ def nav_status(nav, env, *, probe=None, command=None):
     rows += ["✗ 地点：" + problem for problem in extra] or [f"✓ 地点：已绑定当前地图（{nav['places']}）"]
     if ready and extra:
         rows.append("  " + MARK_PLACE)
-    voice = nav["voice_socket"].is_socket()
-    rows.append(f"{'✓' if voice else '-'} 语音：{'已就绪' if voice else '没有运行'}（{nav['voice_socket']}）")
+    voice = _answers(nav["voice_socket"])
+    state = "已就绪" if voice else "没有响应" if nav["voice_socket"].is_socket() else "没有运行"
+    rows.append(f"{'✓' if voice else '-'} 语音：{state}（{nav['voice_socket']}）")
+    why = ""
     try:
-        rows += session_rows(session_info(command=command))
+        info = session_info(command=command)
+        rows += session_rows(info)
+        if why := other_places(info or {}, nav["places"]):
+            rows.append("✗ 会话：" + why)
     except ValueError as error:
         rows.append(f"- 会话：{error}")
-    return _print(rows, ready and not extra)
+    return _print(rows, ready and not extra and not why)
 
 
 def _boot():
@@ -602,12 +631,11 @@ def restore_voice_actions(*, run=subprocess.run):
 
 def voice_up(nav, *, restart=False, run=subprocess.run, sleep=time.sleep, clock=time.monotonic):
     """Make sure VoiceKit runs. Older installed units stop it together with the voice-action service."""
-    # A program that was killed leaves its socket behind.
-    if nav["voice_socket"].is_socket() and not restart and unit_state(VOICE_UNIT) not in ("inactive", "failed"):
+    if not restart and _answers(nav["voice_socket"]):
         return
     run(["systemctl", "--user", "start", VOICE_UNIT], check=True)
     end = clock() + 60.
-    while not nav["voice_socket"].is_socket():
+    while not _answers(nav["voice_socket"]):
         if clock() >= end:
             raise ValueError(f"语音前端 60 秒内没有就绪，查看 journalctl --user -u {VOICE_UNIT}")
         sleep(.5)
@@ -646,7 +674,7 @@ def nav_up(site, nav, env, *, probe=None, run=subprocess.run, popen=subprocess.P
     info = session_info(command=ask) if session_busy(STATE / NAV_ROOT) else None
     if info is not None and navigation_places(info) is not None:
         # Before the check below, so that a running session also forgets the last place.
-        if not refresh_places(ask=ask):
+        if not refresh_places(nav["places"], ask=ask):
             return 1
         info = session_info(command=ask)
     if problems := places_problems(nav):
@@ -673,10 +701,13 @@ def lingering():
     return {"yes": True, "no": False}.get(result.stdout.strip())
 
 
-def nav_arm(*, ask=None):
+def nav_arm(path=None, *, ask=None):
+    """Authorize the running session. It must use the place file of this site, when there is one."""
     info = session_info(command=ask)
     if info is None or navigation_places(info) is None:
         raise ValueError("导航会话没有运行，先执行 g1-agent nav up")
+    if why := path and other_places(info, path):
+        raise ValueError(why)
     if not info["state"]["owned"]:
         info = session_info("arm_navigation", command=ask)
         if info is None:
@@ -775,11 +806,11 @@ def session_command(nav, site, env):
     robot = tomllib.loads((current / "robot.toml").read_text(encoding="utf-8"))
     if not robot.get("planner", {}).get("model"):
         raise ValueError("没有启用大模型，听不懂“去会议室”。请执行 g1-agent setup 配置大模型")
-    try:
-        secrets = read_env(site / "secrets.env")
-    except OSError:
-        raise ValueError(f"缺少 {site / 'secrets.env'}，请先执行 g1-agent secret") from None
     check_planner(current, robot)
+    try:
+        secrets = read_env(site / "secrets.env")  # goes before the environment, as in the user service
+    except FileNotFoundError:
+        secrets = {}  # checked above: this model takes its key from the environment, or needs none
     try:
         info = json.loads(nav["connection"].read_text(encoding="utf-8"))
     except (OSError, ValueError) as error:
@@ -801,8 +832,10 @@ def session_command(nav, site, env):
 
 def run_nav(args):
     name = args.nav_command
-    if name in ("arm", "disarm"):
-        return nav_arm() if name == "arm" else nav_disarm()
+    if name == "disarm":
+        return nav_disarm()
+    if name == "arm":  # a session started by hand needs no nav.toml
+        return nav_arm(nav_config(args.site)["places"] if (Path(args.site) / "nav.toml").is_file() else None)
     site = private_site(args.site)
     nav = nav_config(site)
     env = ros_environment(nav)

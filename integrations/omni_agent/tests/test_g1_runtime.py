@@ -716,7 +716,7 @@ class Session(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.op.calls)
 
     async def test_status_and_unlock_separate_from_brain(self):
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
             sock = Path(tmp) / "local.sock"
             async with await local_control(sock, self.body, "sim"):
                 with self.assertRaisesRegex(Refusal, "unsupported"):
@@ -732,7 +732,7 @@ class Session(unittest.IsolatedAsyncioTestCase):
 
     async def test_stop_reply_survives_supervisor_exit(self):
         transport = Server(self.body)
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
             sock = Path(tmp) / "stop.sock"
             async with await asyncio.start_unix_server(transport.serve, path=sock):
                 request = asyncio.create_task(operator_stop(sock))

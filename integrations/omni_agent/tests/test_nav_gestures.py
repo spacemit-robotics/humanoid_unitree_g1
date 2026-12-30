@@ -593,7 +593,7 @@ class Launch(unittest.IsolatedAsyncioTestCase):
         spawned, keys, listening = [], [], []
 
         async def control(*args, **hooks):
-            listening.append(service.voice)
+            listening.append((service.voice, hooks["places_file"].name))
             return await local_control(*args, **hooks)
 
 
@@ -620,7 +620,7 @@ class Launch(unittest.IsolatedAsyncioTestCase):
         self.assertIn("planner", planner)
         self.assertEqual(keys, [{}, {"LLM_API_KEY": "a"}])
         # Registering counts as a change of authority, so nav arm must not come before it.
-        self.assertEqual(listening, [True])
+        self.assertEqual(listening, [(True, "places.toml")])
         for link in links:
             link.ws.close.assert_awaited_once()
 

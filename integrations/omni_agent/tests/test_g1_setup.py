@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
 import unittest
@@ -649,6 +650,14 @@ class Setup(unittest.TestCase):
         for wanted in (True, False):
             g1_setup.set_command_link(self.root, wanted)
         self.assertEqual(link.read_text(), "mine")
+
+    def test_a_relative_site_is_made_absolute(self):
+        # It ends up in systemd units, and commands run from other directories.
+        env = dict(os.environ, G1_AGENT_SITE="./site", PYTHONPATH=str(ROOT))
+        code = "import g1_ctl, g1_setup; print(g1_ctl.SITE); print(g1_setup.SITE)"
+        result = subprocess.run([sys.executable, "-c", code], cwd=self.root, env=env, capture_output=True, text=True)
+        self.assertEqual([Path(line) for line in result.stdout.splitlines()], [self.root.resolve() / "site"] * 2,
+                         result.stderr)
 
     def test_launcher_runs_setup_before_anything_is_installed(self):
         # An installed copy without a build around it, so that setup stops at its first check.

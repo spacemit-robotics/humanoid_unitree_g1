@@ -18,7 +18,7 @@ import unittest
 from unittest.mock import MagicMock, patch
 
 from g1_runtime import nav_ready, place_ros
-from g1_runtime.localization import MAP_ASK_TIMEOUT, Localization, localized_pose, map_identity
+from g1_runtime.localization import MAP_ASK_TIMEOUT, Localization, localization_database, localized_pose, map_identity
 from g1_runtime.nav2 import Nav2
 from g1_runtime.navigation import NavigationBody, Settings, Snapshot
 from g1_runtime.place_ros import Sensor
@@ -721,6 +721,7 @@ class Tools(unittest.TestCase):
         transforms = node.create_publisher(TFMessage, "/tf", 10)
         fixes = node.create_publisher(PoseWithCovarianceStamped, "/localization_pose", 10)
         ahead = 0.  # seconds, or None to stay silent
+        east = 1.
 
         def publish():
             if ahead is None:
@@ -731,7 +732,7 @@ class Tools(unittest.TestCase):
             odom.header.frame_id = tr.child_frame_id = "odom"
             odom.child_frame_id = "base_footprint"
             fix.header.frame_id = tr.header.frame_id = "map"
-            odom.pose.pose.position.x, odom.pose.pose.orientation.w = 1., 1.
+            odom.pose.pose.position.x, odom.pose.pose.orientation.w = east, 1.
             tr.transform.translation.y, tr.transform.rotation.w = 2., 1.
             odometry.publish(odom)
             transforms.publish(TFMessage(transforms=[tr]))
@@ -748,6 +749,21 @@ class Tools(unittest.TestCase):
         self.assertEqual(nav_ready.probe(str(path)), (True, [], ["FAST-LIO", "RTAB-Map", "Nav2"]))
         x, y, yaw, map_id = place_ros.measure(timeout=8.)
         self.assertEqual((x, y, yaw, map_id), (1., 2., 0., map_identity(path)))
+
+        def during_the_probe(ahead_then, east_then):
+            """Change the odometry after the probe has found everything it asks for."""
+            def change(reply):
+                nonlocal ahead, east
+                ahead, east = ahead_then, east_then
+                return localization_database(reply)
+
+            with patch.object(nav_ready, "localization_database", change):
+                return nav_ready.probe(str(path))[1]
+
+        self.assertIn("里程计落后", "".join(during_the_probe(None, 1.)))
+        ahead = 0.
+        self.assertIn("里程计已发散", "".join(during_the_probe(0., 1234.)))
+        ahead, east = 0., 1.
         stranger = rclpy.create_node("velocity_smoother", context=context, namespace="/other")
         stranger.create_publisher(Twist, "/cmd_vel", 1)
         ahead = 2.

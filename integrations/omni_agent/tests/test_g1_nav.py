@@ -217,7 +217,7 @@ class Environment(unittest.TestCase):
 
 class Check(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(dir="/tmp")  # socket paths must be short
         self.site = private_dir(Path(self.tmp.name) / "site")
         self.identity = make_db(self.site / "map.db")
         write_nav(self.site)
@@ -287,7 +287,7 @@ class Check(unittest.TestCase):
 
 class UpDown(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(dir="/tmp")  # socket paths must be short
         self.site = private_dir(Path(self.tmp.name) / "site")
         make_db(self.site / "map.db")
         write_nav(self.site, wait=10, start=[["/bin/start-odom"], ["/bin/start-nav"]], stop=[["/bin/stop-nav"]])
@@ -550,7 +550,7 @@ class UpDown(unittest.TestCase):
 
 class Listen(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(dir="/tmp")  # socket paths must be short
         self.site = private_dir(Path(self.tmp.name) / "site")
         current = self.site / "current"
         current.mkdir()
@@ -585,6 +585,18 @@ class Listen(unittest.TestCase):
         (self.site / "secrets.env").write_text("")
         with self.assertRaises(ValueError):
             g1_ctl.session_command(self.nav, self.site, {})
+        (self.site / "secrets.env").unlink()
+        with self.assertRaisesRegex(OSError, "g1-agent secret"):
+            g1_ctl.session_command(self.nav, self.site, {})
+        # Another service may need no key, or take it from the environment. The file goes first when it has one.
+        (self.site / "current/robot.toml").write_text(
+            '[planner.model]\nbase_url = "http://10.0.0.2/v1"\nmodel = "m"\napi_key_env = "OTHER_KEY"\n')
+        env = {"OTHER_KEY": "from-the-environment"}
+        self.assertEqual(g1_ctl.session_command(self.nav, self.site, {})[1], {})
+        self.assertEqual(g1_ctl.session_command(self.nav, self.site, env)[1], env)
+        (self.site / "secrets.env").write_text("OTHER_KEY=from-the-file\n")
+        (self.site / "secrets.env").chmod(0o600)
+        self.assertEqual(g1_ctl.session_command(self.nav, self.site, env)[1], {"OTHER_KEY": "from-the-file"})
         (self.site / "current/robot.toml").write_text("[planner]\n")
         with self.assertRaisesRegex(ValueError, "没有启用大模型"):
             g1_ctl.session_command(self.nav, self.site, {})
@@ -609,14 +621,21 @@ class Listen(unittest.TestCase):
         with patch.object(g1_ctl, "nav_probe", return_value=(False, ["缺 Nav2"], [])):
             self.assertEqual(g1_ctl.main(["nav", "--site", str(self.site), "status"]), 1)
 
+    def serve(self, path):
+        """Listen like VoiceKit until the test ends."""
+        path.unlink(missing_ok=True)
+        server = socket.socket(socket.AF_UNIX)
+        self.addCleanup(server.close)
+        server.bind(str(path))
+        server.listen()
+        return server
+
     def up(self, *, unit="active", voice=True, replies=(), busy=False, exit_code=None, probe=(True, [], [])):
         """Run nav up against fakes. Returns its exit code and everything it started or asked."""
         log = dict(run=[], popen=[], asked=[])
         sock = self.state / "v.sock"
         if voice and not sock.exists():
-            with socket.socket(socket.AF_UNIX) as server:
-                os.chdir(self.state)  # AF_UNIX paths are short; a relative bind keeps the inode in place
-                server.bind("v.sock")
+            self.serve(sock)
         nav = dict(self.nav, voice_socket=sock)
         answers = iter(replies)
 
@@ -637,8 +656,6 @@ class Listen(unittest.TestCase):
         return code, log
 
     def test_up_switches_from_voice_actions_and_never_arms(self):
-        cwd = os.getcwd()
-        self.addCleanup(os.chdir, cwd)
         starting = session(blockers=["等待 ROS 2"])
         code, log = self.up(replies=[starting, session()])
         self.assertEqual(code, 0)
@@ -654,15 +671,46 @@ class Listen(unittest.TestCase):
         self.assertIn(["systemctl", "--user", "stop", "g1-agent.service"],
                       self.up(unit="activating", replies=[session()])[1]["run"])
 
-    def test_up_starts_a_voice_service_that_left_its_socket_behind(self):
-        self.addCleanup(os.chdir, os.getcwd())
-        start = ["systemctl", "--user", "start", "g1-agent-voice.service"]
-        self.assertEqual(self.up(unit="failed", replies=[session()])[1]["run"], [start])
-        self.assertEqual(self.up(unit=None, replies=[session()])[1]["run"], [])
+    def test_voice_is_ready_once_it_answers(self):
+        sock = self.state / "v.sock"
+        self.serve(sock).close()  # killed: the file stays until the next one has loaded its models
+        self.assertTrue(sock.is_socket())
+        nav, started, waits = dict(self.nav, voice_socket=sock), [], []
+
+        def sleep(_):
+            waits.append(sock.is_socket())
+            if len(waits) == 3:
+                self.serve(sock)
+
+        def up(**options):
+            g1_ctl.voice_up(nav, run=lambda command, **_: started.append(command), clock=itertools.count().__next__,
+                            **options)
+
+        with contextlib.redirect_stdout(io.StringIO()) as output:
+            with self.assertRaisesRegex(ValueError, "60 秒内没有就绪"):
+                up(sleep=lambda _: None)
+            self.assertNotIn("已就绪", output.getvalue())
+            up(sleep=sleep)
+            self.assertEqual((waits, output.getvalue()), ([True] * 3, "✓ 语音已就绪\n"))
+            up(sleep=sleep)
+        self.assertEqual(started, [["systemctl", "--user", "start", "g1-agent-voice.service"]] * 2)
+
+    def test_status_tells_a_silent_voice_socket_from_a_running_one(self):
+        sock = self.state / "v.sock"
+        nav = dict(self.nav, voice_socket=sock)
+
+        def row():
+            with contextlib.redirect_stdout(io.StringIO()) as output:
+                g1_ctl.nav_status(nav, {}, probe=lambda nav, env: (True, [], []))
+            return next(line for line in output.getvalue().splitlines() if "语音：" in line)
+
+        self.assertIn("- 语音：没有运行", row())
+        server = self.serve(sock)
+        self.assertIn("✓ 语音：已就绪", row())
+        server.close()
+        self.assertIn("- 语音：没有响应", row())
 
     def test_down_brings_back_only_the_voice_actions_that_navigation_stopped(self):
-        cwd = os.getcwd()
-        self.addCleanup(os.chdir, cwd)
         nav, start = dict(self.nav, stop=[]), ["systemctl", "--user", "start", "g1-agent.service"]
 
         def down(run, ready=False):
@@ -688,14 +736,10 @@ class Listen(unittest.TestCase):
         self.assertEqual(ran, [start])
 
     def test_up_keeps_a_running_navigation_session(self):
-        cwd = os.getcwd()
-        self.addCleanup(os.chdir, cwd)
         code, log = self.up(busy=True, replies=[session(owned=True)] * 4)
         self.assertEqual((code, log["run"], log["popen"]), (0, [], []))
 
     def test_up_makes_a_running_session_forget_the_last_place(self):
-        cwd = os.getcwd()
-        self.addCleanup(os.chdir, cwd)
         for name in list(places.read(self.site / "places.toml")["places"]):
             places.remove_place(self.site / "places.toml", name)
         old, empty = session(owned=True), session(owned=True, places=())
@@ -737,8 +781,6 @@ class Listen(unittest.TestCase):
             self.assertEqual(nav("down"), 0)  # free again, although nav up failed
 
     def test_up_reports_a_session_that_exits(self):
-        cwd = os.getcwd()
-        self.addCleanup(os.chdir, cwd)
         log = private_dir(self.state / "g1-agent/nav/logs") / "session.log"
         log.write_text("Traceback\nG1 Agent 已退出 · 请检查 G1 及仿真或实机环境\n")
         with self.assertRaisesRegex(ValueError, "实机环境"):
@@ -788,6 +830,37 @@ class Listen(unittest.TestCase):
             g1_ctl.main(["place", "--site", str(self.site), "--file", str(other), "rm", "前台"])
             self.assertEqual(asked, [])
 
+    def test_a_session_on_another_place_file_is_neither_updated_nor_armed(self):
+        # Every site reaches the same session, and nav.toml may name another file since it was started.
+        asked, used = [], self.site / "before.toml"
+
+        async def ask(path, name="status"):
+            asked.append(name)
+            return dict(session(), places_file=str(used.resolve()))
+
+        def run(*args):
+            with contextlib.redirect_stdout(io.StringIO()) as output:
+                try:
+                    code = g1_ctl.main([args[0], "--site", str(self.site), *args[1:]])
+                except ValueError as error:
+                    return str(error)
+            return code, output.getvalue()
+
+        with patch.object(g1_ctl, "_command", ask), patch.object(g1_ctl, "session_busy", return_value=True), \
+             patch.object(g1_ctl, "nav_probe", return_value=(True, [], [])), \
+             patch.object(g1_ctl, "measure_place", return_value=(9., 0., 0., MAP_ID)):
+            for args in (("place", "add", "会议室", "--replace"), ("nav", "up"), ("nav", "status")):
+                code, output = run(*args)
+                self.assertEqual(code, 1, args)
+                self.assertIn(f"另一份地点文件（{used.resolve()}）", output)
+            self.assertIn("另一份地点文件", run("nav", "arm"))
+            self.assertEqual(set(asked), {"status"})
+            used = self.site / "places.toml"
+            self.assertEqual(run("place", "add", "会议室", "--replace")[0], 0)
+            self.assertEqual([run("nav", name)[0] for name in ("up", "status", "arm")], [0, 0, 0])
+        self.assertEqual([name for name in asked if name != "status"],
+                         ["reload_places", "reload_places", "arm_navigation"])
+
     def test_place_measurement_reports_a_missing_ros_environment(self):
         with self.assertRaisesRegex(ValueError, "ros_setup"):
             g1_ctl.measure_place(dict(os.environ, PYTHONPATH=""), dict(timeout=1.))
@@ -818,7 +891,7 @@ class Listen(unittest.TestCase):
 
         with self.assertRaisesRegex(ValueError, "nav up"):
             g1_ctl.nav_arm(ask=ending)
-        self.assertTrue(g1_ctl.refresh_places(ask=ending))
+        self.assertTrue(g1_ctl.refresh_places(self.nav["places"], ask=ending))
         self.assertIsNone(g1_ctl.session_info())
         asked.clear()
         self.assertEqual(g1_ctl.nav_disarm(ask=ask(session())), 0)

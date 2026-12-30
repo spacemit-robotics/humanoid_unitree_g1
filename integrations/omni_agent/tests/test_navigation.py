@@ -481,11 +481,14 @@ class NavigationTests(unittest.IsolatedAsyncioTestCase):
             async def reload():
                 await self.body.reload_places(replace(edited, places={"近点": (1., 0., 0.)}))
 
-            server = await local_control(path, self.body, "sim", reload_places=reload)
+            link = Path(folder) / "places.toml"
+            link.symlink_to("edited.toml")
+            server = await local_control(path, self.body, "sim", reload_places=reload, places_file=link)
             try:
                 info = await local_command(path, "reload_places")
             finally:
                 server.close()
+            self.assertEqual(info["places_file"], str((Path(folder) / "edited.toml").resolve()))
         self.assertEqual(info["capabilities"][0]["input_schema"]["properties"]["place"]["enum"], ["近点"])
 
     async def test_last_place_can_be_removed_from_a_running_session(self):

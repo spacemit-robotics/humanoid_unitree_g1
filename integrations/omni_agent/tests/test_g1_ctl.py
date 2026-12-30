@@ -307,7 +307,7 @@ class Enable(unittest.TestCase):
 
 class Status(unittest.TestCase):
     def test_reports_running_site(self):
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
             site = Path(tmp) / "site"
             current = site / "current"
             (current / "release-x").mkdir(parents=True)
@@ -315,6 +315,7 @@ class Status(unittest.TestCase):
             runtime.mkdir()
             server = socket.socket(socket.AF_UNIX)
             server.bind(str(runtime / "voice.sock"))
+            server.listen()
             try:
                 (current / "voicekit.json").write_text(json.dumps(
                     {"runtime": str(runtime), "audio": {"asr": {"model": "remote"}}}))
@@ -329,6 +330,12 @@ class Status(unittest.TestCase):
                     ok = g1_ctl.status(site, connect=lambda port: True)
                 self.assertTrue(ok)
                 self.assertTrue(any("服务 g1-agent.service：active" in r for r in lines) or ok)
+                server.close()  # the file stays, as it does when VoiceKit is killed
+                with patch.object(g1_ctl, "STATE", state), \
+                     patch.object(g1_ctl, "unit_state", return_value="active"), \
+                     contextlib.redirect_stdout(io.StringIO()) as output:
+                    self.assertFalse(g1_ctl.status(site, connect=lambda port: True))
+                self.assertIn("voice.sock（没有响应）", output.getvalue())
             finally:
                 server.close()
 
