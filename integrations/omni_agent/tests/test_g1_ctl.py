@@ -378,6 +378,15 @@ class Status(unittest.TestCase):
                     check()
                 os.environ["OTHER_KEY"] = "from-the-environment"
                 self.assertEqual(check(), "from-the-environment")
+                # What the file says goes first, in the user service as well as in navigation.
+                secrets.write_text("OTHER_KEY=\n")
+                with self.assertRaisesRegex(ValueError, "OTHER_KEY"):
+                    check()
+                secrets.write_text("OTHER_KEY=from-the-file\n")
+                self.assertEqual(check(), "checked-locally")
+                secrets.chmod(0o644)
+                with self.assertRaisesRegex(ValueError, "0600"):
+                    check()
 
 
 class Command(unittest.TestCase):

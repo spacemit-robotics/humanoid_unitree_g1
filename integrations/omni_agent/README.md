@@ -240,7 +240,7 @@ cancel_timeout_s = 2.0      # 取消后多久没停稳就锁存
 
 ### nav.toml
 
-`setup` 生成 `~/.config/g1-agent/nav.toml`。换地图时在 `setup` 里选，再执行 `nav down` 和 `nav up`。
+`setup` 生成 `~/.config/g1-agent/nav.toml`。换地图时在 `setup` 里选，再执行 `nav down` 和 `nav up`。手动改了地点文件的路径或运控板的连接，也要这样重启会话，否则 `nav arm` 会拒绝授权。
 
 ```toml
 database = "/home/bianbu/maps/office.db"  # 固定的 RTAB-Map 地图
@@ -363,7 +363,7 @@ python g1_site.py init
 | `draft/voicekit.json` | 选择输入、输出设备和通道，校准增益。初值为单声道 16 kHz、xiaojin-v1、Silero、Qwen3-ASR、Matcha。唤醒应答音增益 −18 dB。 |
 | `draft/robot.toml` | 现场唤醒词、快脑、慢脑和技能。唤醒词需匹配 VoiceKit 模型。 |
 | `draft/body.json` | 仅能禁用动作，如 `{"disabled":{"rhythm_1":"空间不足"}}`。不能重映射动作或降低确认要求。 |
-| `secrets.env` | 用户服务的大模型密钥，权限 0600。`setup` 给每个服务单独存一个，换服务或回退配置时不会用错。 |
+| `secrets.env` | 用户服务的大模型密钥，权限 0600，优先于同名的环境变量。`setup` 给每个服务单独存一个，换服务或回退配置时不会用错。 |
 | `connection.json` | 运控板的连接凭据，权限 0600。没有这个文件时，服务使用本机 HMI 的默认连接文件。 |
 
 ### 导航板识别和可选慢脑

@@ -113,8 +113,12 @@ async def operator_stop(path):
             writer.close()
 
 
-async def local_control(path, body, environment, *, arm_navigation=None, reload_places=None, places_file=None):
-    """Private operator socket. No authorization operation exists on body/1."""
+async def local_control(path, body, environment, *, arm_navigation=None, reload_places=None, places_file=None,
+                        endpoint=None):
+    """Private operator socket. No authorization operation exists on body/1.
+
+    It is the same for every site, so a navigation session tells which place file and robot it uses.
+    """
     async def handle(reader, writer):
         try:
             command = await asyncio.wait_for(reader.readline(), 1)
@@ -135,8 +139,8 @@ async def local_control(path, body, environment, *, arm_navigation=None, reload_
                     return
                 result = dict(environment=environment, policy=body.policy, owner=body.op.status["owner"],
                               state=body.state(), feedback=body.op.measurements(), capabilities=body.caps)
-                if places_file:  # the socket is the same for every site
-                    result["places_file"] = str(Path(places_file).resolve())
+                if places_file:
+                    result.update(places_file=str(Path(places_file).resolve()), endpoint=endpoint)
             except Rejected as exc:
                 result = dict(error=str(exc))
             except (OSError, KeyError, ValueError, asyncio.TimeoutError, aiohttp.ClientError) as exc:

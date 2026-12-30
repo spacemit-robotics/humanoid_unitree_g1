@@ -621,6 +621,10 @@ class Listen(unittest.TestCase):
         with patch.object(g1_ctl, "nav_probe", return_value=(False, ["缺 Nav2"], [])):
             self.assertEqual(g1_ctl.main(["nav", "--site", str(self.site), "status"]), 1)
 
+    def own(self, reply):
+        """The reply of a session that was started for this site."""
+        return dict(reply, places_file=str(self.nav["places"].resolve()), endpoint="ws://hmi")
+
     def serve(self, path):
         """Listen like VoiceKit until the test ends."""
         path.unlink(missing_ok=True)
@@ -641,7 +645,7 @@ class Listen(unittest.TestCase):
 
         async def ask(path, name):
             log["asked"].append(name)
-            return next(answers)
+            return self.own(next(answers))
 
         def popen(command, **kwargs):
             log["popen"].append(command)
@@ -795,12 +799,12 @@ class Listen(unittest.TestCase):
 
         async def ask(path, name="status"):
             asked.append(name)
-            return session(places=tuple(places.read(self.site / "places.toml")["places"]))
+            return self.own(session(places=tuple(places.read(self.site / "places.toml")["places"])))
 
         async def refuse(path, name="status"):
             if name == "reload_places":
                 raise g1_ctl.Rejected("机器人正在前往地点")
-            return session()
+            return self.own(session())
 
         def place(*args):
             return g1_ctl.main(["place", "--site", str(self.site), *args])
@@ -830,13 +834,13 @@ class Listen(unittest.TestCase):
             g1_ctl.main(["place", "--site", str(self.site), "--file", str(other), "rm", "前台"])
             self.assertEqual(asked, [])
 
-    def test_a_session_on_another_place_file_is_neither_updated_nor_armed(self):
-        # Every site reaches the same session, and nav.toml may name another file since it was started.
-        asked, used = [], self.site / "before.toml"
+    def test_a_session_of_another_site_is_neither_updated_nor_armed(self):
+        # Every site reaches the same session, and this one may have changed since the session was started.
+        asked, changed = [], {}
 
         async def ask(path, name="status"):
             asked.append(name)
-            return dict(session(), places_file=str(used.resolve()))
+            return {**self.own(session()), **changed}
 
         def run(*args):
             with contextlib.redirect_stdout(io.StringIO()) as output:
@@ -849,17 +853,28 @@ class Listen(unittest.TestCase):
         with patch.object(g1_ctl, "_command", ask), patch.object(g1_ctl, "session_busy", return_value=True), \
              patch.object(g1_ctl, "nav_probe", return_value=(True, [], [])), \
              patch.object(g1_ctl, "measure_place", return_value=(9., 0., 0., MAP_ID)):
-            for args in (("place", "add", "会议室", "--replace"), ("nav", "up"), ("nav", "status")):
-                code, output = run(*args)
-                self.assertEqual(code, 1, args)
-                self.assertIn(f"另一份地点文件（{used.resolve()}）", output)
-            self.assertIn("另一份地点文件", run("nav", "arm"))
+            for changed, why in ((dict(places_file="/other/places.toml"), "另一份地点文件（/other/places.toml）"),
+                                 (dict(endpoint="ws://other"), "另一块运控板（ws://other）"),
+                                 (dict(endpoint=None), "没有说明"), (dict(places_file=None), "没有说明")):
+                for args in (("place", "add", "会议室", "--replace"), ("nav", "up"), ("nav", "status")):
+                    code, output = run(*args)
+                    self.assertEqual(code, 1, args)
+                    self.assertIn(why, output)
+                self.assertIn(why, run("nav", "arm"))
             self.assertEqual(set(asked), {"status"})
-            used = self.site / "places.toml"
+            changed = {}
             self.assertEqual(run("place", "add", "会议室", "--replace")[0], 0)
             self.assertEqual([run("nav", name)[0] for name in ("up", "status", "arm")], [0, 0, 0])
-        self.assertEqual([name for name in asked if name != "status"],
-                         ["reload_places", "reload_places", "arm_navigation"])
+            self.assertEqual([name for name in asked if name != "status"],
+                             ["reload_places", "reload_places", "arm_navigation"])
+            # A mistyped site must not authorize whatever runs, but withdrawing always works.
+            asked.clear()
+            (self.site / "nav.toml").unlink()
+            for site in (self.site, self.site / "typo"):
+                with self.assertRaises(ValueError):
+                    g1_ctl.main(["nav", "--site", str(site), "arm"])
+            self.assertEqual(asked, [])
+            self.assertEqual(g1_ctl.main(["nav", "--site", str(self.site / "typo"), "disarm"]), 0)
 
     def test_place_measurement_reports_a_missing_ros_environment(self):
         with self.assertRaisesRegex(ValueError, "ros_setup"):
@@ -873,25 +888,25 @@ class Listen(unittest.TestCase):
 
             async def reply(path, name):
                 asked.append(name)
-                return next(answers)
+                return self.own(next(answers))
             return reply
 
-        self.assertEqual(g1_ctl.nav_arm(ask=ask(session(), session(owned=True))), 0)
+        self.assertEqual(g1_ctl.nav_arm(self.nav, ask=ask(session(), session(owned=True))), 0)
         self.assertEqual(asked, ["status", "arm_navigation"])
         asked.clear()
-        self.assertEqual(g1_ctl.nav_arm(ask=ask(session(owned=True))), 0)
+        self.assertEqual(g1_ctl.nav_arm(self.nav, ask=ask(session(owned=True))), 0)
         self.assertEqual(asked, ["status"])
         with self.assertRaisesRegex(ValueError, "nav up"):
-            g1_ctl.nav_arm(ask=ask(dict(state={}, capabilities=[])))
+            g1_ctl.nav_arm(self.nav, ask=ask(dict(state={}, capabilities=[])))
 
         async def ending(path, name):
             if name != "status":
                 raise ConnectionRefusedError
-            return session()
+            return self.own(session())
 
         with self.assertRaisesRegex(ValueError, "nav up"):
-            g1_ctl.nav_arm(ask=ending)
-        self.assertTrue(g1_ctl.refresh_places(self.nav["places"], ask=ending))
+            g1_ctl.nav_arm(self.nav, ask=ending)
+        self.assertTrue(g1_ctl.refresh_places(self.nav["places"], self.nav, ask=ending))
         self.assertIsNone(g1_ctl.session_info())
         asked.clear()
         self.assertEqual(g1_ctl.nav_disarm(ask=ask(session())), 0)

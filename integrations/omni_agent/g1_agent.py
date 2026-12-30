@@ -105,7 +105,7 @@ async def run_agent(root, args, operator, *, navigation_body=None):
                 await body.reload_places(settings)
 
             hooks = dict(arm_navigation=body.arm_navigation, reload_places=reload_places,
-                         places_file=args.navigation)
+                         places_file=args.navigation, endpoint=operator.endpoint)
         if voice and not args.text:
             voice.activity = Activity(body)
         roles = ["core"]

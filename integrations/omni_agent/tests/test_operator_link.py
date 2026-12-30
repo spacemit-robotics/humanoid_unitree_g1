@@ -11,7 +11,7 @@ import aiohttp
 from aiohttp import web
 from aiohttp.test_utils import TestServer
 
-from g1_runtime.operator import NEUTRAL_S, Operator, Rejected
+from g1_runtime.operator import NEUTRAL_S, Operator, Rejected, connect
 from g1_runtime.server import local_command, local_control
 from navigation_fixture import NavigationHmi, fixture
 
@@ -37,6 +37,28 @@ class Link(unittest.IsolatedAsyncioTestCase):
             hmi.refresh = lambda: operator.request("status")
             await body.poll()
         self.assertEqual(body.latch["reason"], "control_lost")
+
+    async def test_a_link_remembers_which_robot_it_reaches(self):
+        hmi = NavigationHmi()
+
+        async def serve(request):
+            ws = web.WebSocketResponse()
+            await ws.prepare(request)
+            async for message in ws:
+                call = json.loads(message.data)
+                data = dict(catalog=hmi.catalog, status=hmi.status)
+                await ws.send_json(dict(v=1, id=call["id"], ok=True, data=data))
+            return ws
+
+        app = web.Application()
+        app.router.add_get("/api/v1/ws", serve)
+        async with TestServer(app) as server, aiohttp.ClientSession() as client:
+            with tempfile.TemporaryDirectory() as folder:
+                path, address = Path(folder) / "connection.json", str(server.make_url("/"))
+                path.write_text(json.dumps(dict(endpoint=address, navigation_token="n")))
+                operator = await connect(client, path, hmi.environment, navigation=True)
+                await operator.ws.close()
+        self.assertEqual(operator.endpoint + "/", address)
 
     async def test_the_operator_learns_why_a_command_failed(self):
         class Broken:

@@ -14,6 +14,7 @@ from .compat import timeout
 
 NEUTRAL_SPEED = .001
 NEUTRAL_S = .2
+SOCKET = "/api/v1/ws"
 
 
 class Rejected(Exception):
@@ -141,7 +142,7 @@ class Operator:
         connection = json.loads(self.connection_file.read_text(encoding="utf-8"))
         if not connection.get("token"):
             raise Rejected("连接文件里没有 token，不能在本机授权")
-        async with timeout(1.2), self.session.ws_connect(self.address) as ws:
+        async with timeout(1.2), self.session.ws_connect(self.endpoint + SOCKET) as ws:
             human = Operator(ws, self.environment)
             await human.request("hello", name="terminal", token=connection["token"])
             await human.request("voice_grant", revision=self.status["automation"]["revision"])
@@ -246,11 +247,11 @@ class Operator:
 
 async def connect(session: aiohttp.ClientSession, path, environment, *, navigation=False):
     connection = json.loads(path.read_text(encoding="utf-8"))
-    address = connection["endpoint"].rstrip("/") + "/api/v1/ws"
-    ws = await session.ws_connect(address, max_msg_size=1024 * 1024)
+    endpoint = connection["endpoint"].rstrip("/")
+    ws = await session.ws_connect(endpoint + SOCKET, max_msg_size=1024 * 1024)
     operator = Operator(ws, environment)
     operator.connection_file = path
-    operator.address = address
+    operator.endpoint = endpoint
     operator.session = session
     credential = "navigation_token" if navigation else "voice_token"
     if not connection.get(credential):

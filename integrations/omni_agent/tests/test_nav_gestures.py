@@ -587,13 +587,13 @@ class Launch(unittest.IsolatedAsyncioTestCase):
         service = Service()
         links = [Client(service, "navigation"), Client(service, "voice")]
         for link in links:
-            link.ws = SimpleNamespace(close=AsyncMock())
+            link.ws, link.endpoint = SimpleNamespace(close=AsyncMock()), "ws://" + link.role
         settings = Settings("stand", "test-map", {"近点": (1., 0., 0.)}, (0.4, 0., 0.6))
         body = NavigationBody(links[0], SimulatedNavigation(), settings, voice=links[1], gestures=True)
         spawned, keys, listening = [], [], []
 
         async def control(*args, **hooks):
-            listening.append((service.voice, hooks["places_file"].name))
+            listening.append((service.voice, hooks["places_file"].name, hooks["endpoint"]))
             return await local_control(*args, **hooks)
 
 
@@ -620,7 +620,7 @@ class Launch(unittest.IsolatedAsyncioTestCase):
         self.assertIn("planner", planner)
         self.assertEqual(keys, [{}, {"LLM_API_KEY": "a"}])
         # Registering counts as a change of authority, so nav arm must not come before it.
-        self.assertEqual(listening, [(True, "places.toml")])
+        self.assertEqual(listening, [(True, "places.toml", "ws://navigation")])
         for link in links:
             link.ws.close.assert_awaited_once()
 

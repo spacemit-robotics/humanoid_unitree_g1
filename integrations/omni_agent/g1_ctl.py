@@ -232,22 +232,41 @@ def measure_place(env, options):
     return *data["pose"], data["map_id"]
 
 
-def other_places(info, path):
-    """Say so when a navigation session was started with another place file than this one, or return ""."""
-    used = info.get("places_file")
-    if not used or Path(used) == Path(path).resolve():
+def connection_info(nav):
+    """Read the operator service's address and the credentials for it."""
+    try:
+        info = json.loads(nav["connection"].read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:
+        raise ValueError(f"连接文件不可读：{nav['connection']}（{error}）") from error
+    if not isinstance(info, dict) or "navigation_token" not in info or not isinstance(info.get("endpoint"), str):
+        raise ValueError(f"连接文件缺少 endpoint 或 navigation_token：{nav['connection']}")
+    return info
+
+
+def other_session(info, path, nav=None):
+    """Say so when the running navigation session was not started for this site as it is now, or return "".
+
+    All sites reach the same session, and it keeps the place file and the robot that it was started with.
+    """
+    used, robot = info.get("places_file"), info.get("endpoint")
+    if not used or not robot:
+        why = "没有说明用的是哪份地点文件、连的是哪块运控板，多半是升级前启动的"
+    elif Path(used) != Path(path).resolve():
+        why = f"用的是另一份地点文件（{used}），去的是那里面的位置"
+    elif nav and robot != connection_info(nav)["endpoint"].rstrip("/"):
+        why = f"连的是另一块运控板（{robot}）"
+    else:
         return ""
-    return (f"正在运行的会话用的是另一份地点文件（{used}），去的是那里面的位置。"
-            "先执行 g1-agent nav down，再执行 g1-agent nav up")
+    return f"正在运行的会话{why}。先执行 g1-agent nav down，再执行 g1-agent nav up"
 
 
-def refresh_places(path, *, ask=None):
+def refresh_places(path, nav=None, *, ask=None):
     """Hand the edited place list to a running navigation session. Returns False when it keeps the old one."""
     try:
         info = session_info(command=ask)
         if info is None or navigation_places(info) is None:
             return True
-        if why := other_places(info, path):
+        if why := other_session(info, path, nav):
             print("✗ " + why)
             return False
         info = session_info("reload_places", command=ask)
@@ -296,7 +315,7 @@ def run_place(args):
         places.add_place(path, args.name, x, y, yaw, map_id)
         print(f"✓ 已记录 {args.name}：x={x:.3f} y={y:.3f} yaw={yaw:.3f}")
     if Path(path).resolve() == Path(site_file).resolve():
-        return 0 if refresh_places(path) else 1
+        return 0 if refresh_places(path, nav) else 1
     return 0
 
 
@@ -465,7 +484,7 @@ def nav_status(nav, env, *, probe=None, command=None):
     try:
         info = session_info(command=command)
         rows += session_rows(info)
-        if why := other_places(info or {}, nav["places"]):
+        if info and navigation_places(info) is not None and (why := other_session(info, nav["places"], nav)):
             rows.append("✗ 会话：" + why)
     except ValueError as error:
         rows.append(f"- 会话：{error}")
@@ -674,7 +693,7 @@ def nav_up(site, nav, env, *, probe=None, run=subprocess.run, popen=subprocess.P
     info = session_info(command=ask) if session_busy(STATE / NAV_ROOT) else None
     if info is not None and navigation_places(info) is not None:
         # Before the check below, so that a running session also forgets the last place.
-        if not refresh_places(nav["places"], ask=ask):
+        if not refresh_places(nav["places"], nav, ask=ask):
             return 1
         info = session_info(command=ask)
     if problems := places_problems(nav):
@@ -701,12 +720,12 @@ def lingering():
     return {"yes": True, "no": False}.get(result.stdout.strip())
 
 
-def nav_arm(path=None, *, ask=None):
-    """Authorize the running session. It must use the place file of this site, when there is one."""
+def nav_arm(nav, *, ask=None):
+    """Authorize the running session, provided that it belongs to this site."""
     info = session_info(command=ask)
     if info is None or navigation_places(info) is None:
         raise ValueError("导航会话没有运行，先执行 g1-agent nav up")
-    if why := path and other_places(info, path):
+    if why := other_session(info, nav["places"], nav):
         raise ValueError(why)
     if not info["state"]["owned"]:
         info = session_info("arm_navigation", command=ask)
@@ -811,12 +830,7 @@ def session_command(nav, site, env):
         secrets = read_env(site / "secrets.env")  # goes before the environment, as in the user service
     except FileNotFoundError:
         secrets = {}  # checked above: this model takes its key from the environment, or needs none
-    try:
-        info = json.loads(nav["connection"].read_text(encoding="utf-8"))
-    except (OSError, ValueError) as error:
-        raise ValueError(f"连接文件不可读：{nav['connection']}（{error}）") from error
-    if not isinstance(info, dict) or "navigation_token" not in info or "endpoint" not in info:
-        raise ValueError(f"连接文件缺少 endpoint 或 navigation_token：{nav['connection']}")
+    connection_info(nav)
     content = module.session_config((HERE / "navigation.toml").read_text(encoding="utf-8"), robot)
     state = STATE / NAV_STATE
     state.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -832,12 +846,12 @@ def session_command(nav, site, env):
 
 def run_nav(args):
     name = args.nav_command
-    if name == "disarm":
+    if name == "disarm":  # whichever session runs, and however broken the configuration is
         return nav_disarm()
-    if name == "arm":  # a session started by hand needs no nav.toml
-        return nav_arm(nav_config(args.site)["places"] if (Path(args.site) / "nav.toml").is_file() else None)
     site = private_site(args.site)
     nav = nav_config(site)
+    if name == "arm":
+        return nav_arm(nav)
     env = ros_environment(nav)
     if name == "status":
         return 0 if nav_status(nav, env) else 1
