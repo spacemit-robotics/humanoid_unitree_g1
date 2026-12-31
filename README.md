@@ -116,7 +116,7 @@ output/staging/bin/run_vla_g1.sh --replay chunks.npz          # 终端 2
 ## PICO 全身遥操
 
 操作员戴 PICO 头显和 Motion Tracker，“SONIC 运控”让机器人跟随全身动作。`pico_runtime`
-通过 TCP 直连头显或从 XRoboToolkit 服务读取身体姿态，经“PICO 全身遥操”规划器交给 SONIC。实机上还没有验证过。
+通过 TCP 直连头显或从 XRoboToolkit 服务读取身体姿态，经“PICO 全身遥操”规划器交给 SONIC，仿真和实机都支持。
 以下是仿真的启动方式：
 
 ```bash
