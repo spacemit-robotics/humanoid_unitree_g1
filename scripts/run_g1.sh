@@ -169,12 +169,16 @@ TUI_PID=""
 AUDIO_PID=""
 GAMEPAD_PID=""
 CAMERA_PID=""
+PICO_PID=""
 FAILED_NAME=""
 FAILED_STATUS=0
 signal_children() {
     local PID
     if [[ -n "$CAMERA_PID" ]]; then
         kill -s "$1" -- "-$CAMERA_PID" 2>/dev/null || true
+    fi
+    if [[ -n "$PICO_PID" ]]; then
+        kill -s "$1" -- "-$PICO_PID" 2>/dev/null || true
     fi
     if [[ -n "$TUI_PID" ]]; then
         kill -s "$1" "$TUI_PID" 2>/dev/null || true
@@ -208,6 +212,7 @@ stop_children() {
     TUI_PID=""
     AUDIO_PID=""
     GAMEPAD_PID=""
+    PICO_PID=""
     exec 8>&-
 }
 cleanup() {
@@ -339,6 +344,15 @@ if [[ -x "$BIN/hmi_gamepad" ]]; then
             python3 "$LOG_TOOL" sink --config "$CONFIG" --file "$LOG_DIR/gamepad.log" 7>&- 9>&-
         ) 2>&1 &
     GAMEPAD_PID=$!
+fi
+# Starts pico_runtime when the operator starts 遥操. G1_PICO_ARGS holds its arguments, such as --listen and --peer.
+# G1_PICO_AUTOSTART=no leaves it to the operator.
+if [[ "${G1_PICO_AUTOSTART:-yes}" != no && -x "$BIN/start_pico_on_demand.py" && -x "$BIN/pico_runtime" ]]; then
+    setsid "$BIN/start_pico_on_demand.py" --connection "$CONNECTION" \
+        7>&- 9>&- </dev/null > >(
+            python3 "$LOG_TOOL" sink --config "$CONFIG" --file "$LOG_DIR/pico.log" 7>&- 9>&-
+        ) 2>&1 &
+    PICO_PID=$!
 fi
 sed -n '/^\[hmi\]/p' "$LOG_DIR/hmi.log" 2>/dev/null || true
 echo "Ctrl+C 退出本次启动的全部进程；独立 TUI：run_hmi_tui_g1.sh"

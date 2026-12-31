@@ -11,7 +11,7 @@
 | 常规运控（MJLab） | `walk_mjlab` | 零速站立，收到速度后行走 | 无 |
 | 常规运控（RL Gym） | `walk_rlgym` | 零速仍踏步，收到速度后行走 | 无 |
 | 舞蹈运控 | `dance_mode` | 使用 stand 站立待命 | 舞蹈、功夫、Dance 1、Packed、Jumps 1 |
-| SONIC 运控 | `sonic` | 使用中性姿态静态参考站立，等待动作请求或规划器启动 | 平稳站立、慢走、行走转身、玛卡莲娜舞、六个交互动作、律动 1～4；规划器“SONIC 规划行走”和“通用步态摇杆” |
+| SONIC 运控 | `sonic` | 使用中性姿态静态参考站立，等待动作请求或规划器启动 | 平稳站立、慢走、行走转身、玛卡莲娜舞、六个交互动作、律动 1～4、[遥操](../../docs/pico_teleop.md)；规划器“SONIC 规划行走”“通用步态摇杆”和“PICO 全身遥操” |
 | SuperMimic 运控 | `supermimic_mode` | 跟踪静态待命参考站立，等待动作请求或规划器启动 | 走路、鼓掌、指向、闪身步、浪子踢球、六个交互动作、律动 1～4；规划器“通用步态摇杆” |
 | 感知运控（Hiking） | `hiking` | 使用深度相机输入，按速度指令行走 | 无 |
 | 地形运控（Watch Your Step） | `watch_your_step` | 使用局部高程图和骨盆速度，窗口显示两个预测落脚采样区 | 无 |
@@ -36,6 +36,7 @@ SONIC 运控和 SuperMimic 运控由同一个跟踪策略完成待命和动作�
 | Packed | `packed` | `tracking_packed` | `policy/tracking_packed/`，配套参考 131.48 秒 |
 | Jumps 1 | `jumps1` | `tracking_wbt_jumps1` | `policy/tracking_wbt_jumps1/`，配套参考 244.44 秒 |
 | 平稳站立 | `standing` | `sonic`、`sonic_v1_1` | `policy/sonic/references/standing/`，两帧相同的中性姿态参考 |
+| 遥操 | `pico_teleop` | `sonic` | 没有参考文件。启动规划器 `pico_teleop`，跟随戴 PICO 的操作员 |
 | 慢走 | `slow_walk` | `sonic` | `policy/sonic/references/slow_walk/`，5.46 秒，起步、向前四步、停稳 |
 | 行走转身 | `walk` | `sonic` | `policy/sonic/references/walk/`，9.10 秒 |
 | 玛卡莲娜舞 | `macarena` | `sonic` | `policy/sonic/references/macarena/`，27.50 秒 |

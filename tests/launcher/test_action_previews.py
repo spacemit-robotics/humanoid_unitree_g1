@@ -34,7 +34,9 @@ class ActionPreviews(unittest.TestCase):
         for name in ("sonic", "supermimic_mode", "bfm_zero"):
             group = config[policies[name]["policy_adapter"]["catalog"]]
             for key in group["action_names"]:
-                if "real" in group["actions"][key].get("enabled_in", ["real"]):
+                entry = group["actions"][key]
+                # An action that starts a planner has no fixed motion to show.
+                if "planner" not in entry and "real" in entry.get("enabled_in", ["real"]):
                     expected.add(f"{name}.{key}")
         self.assertEqual(set(self.manifest["actions"]), expected)
 

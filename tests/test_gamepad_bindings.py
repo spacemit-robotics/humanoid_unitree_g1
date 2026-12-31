@@ -94,7 +94,7 @@ class GamepadBindingsTest(unittest.TestCase):
             elif name not in ("stand", "walk_mjlab", "walk_rlgym", "hiking", "watch_your_step"):
                 self.assertEqual(policy["command"]["limits"], {"max_vx": 0, "max_vy": 0, "max_wz": 0})
         self.assertEqual(self.config["sonic_actions"]["action_names"],
-                         ["standing", "slow_walk", "walk", "macarena",
+                         ["standing", "pico_teleop", "slow_walk", "walk", "macarena",
                           "handshake", "wave_high", "wave_chest", "blow_kiss", "clap_short", "greeting_sequence",
                           "rhythm_1", "rhythm_2", "rhythm_3", "rhythm_4",
                           "twist", "warm_up", "street", "charleston_2",
@@ -113,7 +113,7 @@ class GamepadBindingsTest(unittest.TestCase):
         # RGBD simulation uses the portable decoder. The K3 decoder needs SpacemiT CPU ops.
         self.assertEqual(normal["model_path"], "policy/sonic/model_decoder_fp16.onnx")
         self.assertEqual(normal["policy_adapter"]["encoder"]["model_path"], "policy/sonic/model_encoder_routed.onnx")
-        self.assertEqual(normal["policy_adapter"]["planners"], ["sonic_planner", "bfm_stick"])
+        self.assertEqual(normal["policy_adapter"]["planners"], ["sonic_planner", "bfm_stick", "pico_teleop"])
         # Only the regular G1 profile authorizes voice-triggered catalog actions.
         self.assertEqual(normal["voice_action_policies"], ["supermimic_mode", "bfm_zero"])
         self.assertTrue(normal["voice_actions"])
@@ -126,7 +126,8 @@ class GamepadBindingsTest(unittest.TestCase):
         for cfg in (self.config, config):
             actions = cfg["sonic_actions"]["actions"]
             for name in cfg["sonic_actions"]["action_names"]:
-                self.assertEqual(actions[name]["file"], f"policy/sonic/references/{name}")
+                if "planner" not in actions[name]:
+                    self.assertEqual(actions[name]["file"], f"policy/sonic/references/{name}")
             adapter = cfg["rl_policy"]["onnx_infer"]["policies"]["sonic"]["policy_adapter"]
             self.assertEqual(adapter["reference_file"], actions["standing"]["file"])
             self.assertEqual(cfg["motion_planners"]["sonic_planner"]["model_path"],
@@ -166,7 +167,7 @@ class GamepadBindingsTest(unittest.TestCase):
     def test_motion_planners(self):
         catalog = self.config["rl_policy"]["onnx_infer"]
         planners = self.config["motion_planners"]
-        self.assertEqual(set(planners), {"bfm_stick", "sonic_planner", "gr00t"})
+        self.assertEqual(set(planners), {"bfm_stick", "sonic_planner", "gr00t", "pico_teleop"})
         for entry in (planners["bfm_stick"], catalog["policies"]["sonic"],
                       catalog["policies"]["supermimic_mode"], catalog["policies"]["bfm_zero"]):
             self.assertCountEqual(entry.get("enabled_in", ["sim", "real"]), ["sim", "real"])
@@ -180,7 +181,7 @@ class GamepadBindingsTest(unittest.TestCase):
                   for name, policy in catalog["policies"].items() if "policy_adapter" in policy}
         self.assertEqual({name: names for name, names in listed.items() if names}, {
             "sonic_v1_1": ["sonic_planner", "bfm_stick", "gr00t"],
-            "sonic": ["sonic_planner", "bfm_stick"], "supermimic_mode": ["bfm_stick"],
+            "sonic": ["sonic_planner", "bfm_stick", "pico_teleop"], "supermimic_mode": ["bfm_stick"],
             "bfm_zero": ["bfm_stick"], "parkour": ["bfm_stick"], "instinct_walk": ["bfm_stick"]})
         # Mobile manipulation is exposed separately from joystick planners.
         self.assertEqual(self.config["brain_runtime"]["source"], "vla")
@@ -240,6 +241,31 @@ class GamepadBindingsTest(unittest.TestCase):
             self.assertNotIn(perception[key]["sim_endpoint"], ports)
         for stream in sim["additional_depth_streams"]:
             self.assertNotIn(stream["preview_endpoint"], ports)
+
+    def test_pico_teleop(self):
+        planner = self.config["motion_planners"]["pico_teleop"]
+        brain = self.config["pico_runtime"]
+        self.assertEqual((planner["type"], planner["category"]), ("brain", "realtime"))
+        self.assertEqual(planner["enabled_in"], ["sim", "real"])
+        self.assertTrue(planner["instruction"])
+        self.assertEqual(planner["reference_type"], "smpl_window/v1")
+        self.assertEqual(brain["reference_type"], planner["reference_type"])
+        # Both processes run on one machine, so the robot state and the operator's poses stay on it.
+        for key in ("state_endpoint", "action_endpoint"):
+            self.assertEqual(planner[key], brain[key])
+            self.assertTrue(planner[key].startswith("tcp://127.0.0.1:"))
+        # Both ends name the port, and no other stream uses it.
+        settings = yaml.safe_dump(self.config)
+        for endpoint in (planner["state_endpoint"], planner["action_endpoint"]):
+            self.assertEqual(settings.count(endpoint[endpoint.rindex(":"):]), 2)
+        # The operator starts it from the actions of SONIC, right after the standing action.
+        catalog = self.config["sonic_actions"]
+        self.assertEqual(catalog["action_names"][:2], ["standing", "pico_teleop"])
+        self.assertEqual(catalog["actions"]["pico_teleop"],
+                         {"display_name": "遥操", "planner": "pico_teleop", "enabled_in": ["sim", "real"]})
+        sonic = self.config["rl_policy"]["onnx_infer"]["policies"]["sonic"]["policy_adapter"]
+        self.assertEqual(sonic["catalog"], "sonic_actions")
+        self.assertIn("pico_teleop", sonic["planners"])
 
     def test_locomode_commands_and_motion_actions(self):
         policies = self.config["rl_policy"]["onnx_infer"]["policies"]

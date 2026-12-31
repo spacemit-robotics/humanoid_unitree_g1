@@ -9,6 +9,7 @@
   "sonic_mode.wav": "Sonic 运控",
   "sonic_planner_mode.wav": "Sonic 规划行走",
   "bfm_stick.wav": "规划行走",
+  "pico_teleop.wav": "全身遥操",
   "supermimic_mode.wav": "Super Mimic 运控",
   "hiking_mode.wav": "感知运控",
   "bfm_zero_mode.wav": "BFM Zero 运控",

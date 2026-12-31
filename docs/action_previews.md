@@ -6,7 +6,7 @@
 
 [机型配置](../config/g1.yaml) 的 `operator_service.action_preview_root` 相对于
 `robot_base.robot_dir`。目前覆盖 SONIC、SuperMimic 和 BFM-Zero 的实机交互动作。
-仿真专属动作没有样片。点预览只播放视频，实际动作需要另外点击播放。
+仿真专属动作和由规划器执行的“遥操”没有样片。点预览只播放视频，实际动作需要另外点击播放。
 
 ## 更新仓库里的预览
 

@@ -113,6 +113,25 @@ output/staging/bin/run_vla_g1.sh --replay chunks.npz          # 终端 2
 在线推理时在 K3 上放置配套的 `model.gguf` 和 `mmproj.gguf`，运行 `run_vla_g1.sh` 时省略
 `--replay chunks.npz`。
 
+## PICO 全身遥操
+
+操作员戴 PICO 头显和 Motion Tracker，“SONIC 运控”让机器人跟随全身动作。`pico_runtime`
+通过 TCP 直连头显或从 XRoboToolkit 服务读取身体姿态，经“PICO 全身遥操”规划器交给 SONIC。实机上还没有验证过。
+以下是仿真的启动方式：
+
+```bash
+output/staging/bin/run_g1.sh --sim --no-tui                    # 终端 1
+output/staging/bin/run_pico_g1.sh --listen LOCAL_IP --peer PICO_IP  # 终端 2：替换为本机和头显的 IPv4
+```
+
+终端 2 省略所有参数可使用厂商服务，改用 `--replay recording.jsonl` 可回放录制。
+在 PC 上运行前，先把 SONIC 的解码器换成 `model_decoder.onnx`。网页接管后进入 RL 并切到 SONIC 运控，
+在“交互动作”中选择“遥操”并播放，站直半秒后机器人开始跟随，同时按下两个手柄的 A、B、X、Y 停止。
+头显设置、PC 与 K3 的分工、断流处理和录制见 [PICO 全身遥操说明](docs/pico_teleop.md)。
+
+该规划器依赖 `HUMANOID_ENABLE_BRAIN`，默认随 `HUMANOID_ENABLE_PERCEPTION` 开启。关闭它编译时，
+SONIC 运控和其他交互动作照常可用，启动“遥操”会提示这个构建没有该规划器，机器人留在待命。
+
 ## 快速开始
 
 ### 环境准备
@@ -240,6 +259,7 @@ run_g1.sh --real --tui
 - [硬件接入](docs/hardware.md)：总线设备、IMU 安装与部署前检查。
 - [耦合标定](resources/kinematics/README.md)：腰踝数据格式、关节顺序与映射接口。
 - [视觉任务](docs/vision_task.md)：GR00T + SONIC v1.1 的模型、场景、运行与日志。
+- [PICO 全身遥操](docs/pico_teleop.md)：头显准备、运行、断流处理与录制。
 - [手柄操作](docs/gamepad.md)：按键绑定、长按、控制权与震动。
 - [手机遥控](docs/phone_teleop.md)：网页入口、按键、双摇杆与速度配置。
 - [动作预览](docs/action_previews.md) 介绍网页和 App 共用的动作清单、视频生成与校验。

@@ -9,10 +9,12 @@ import re
 import shutil
 from pathlib import Path
 import signal
+import socket
 import subprocess
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 import yaml
 
@@ -33,7 +35,9 @@ signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
 if name == "pgrep":
     sys.exit(1)
 if name == "hmi_tui":
-    print("robot=g1 state=POWER_OFF online=1")
+    teleop = root / "teleop"
+    phase = (teleop.read_text() or "WARMING") if teleop.exists() else "READY"
+    print("robot=g1 state=POWER_OFF online=1 planner=pico_teleop:" + phase)
     sys.exit(0)
 if name == "run_driver_g1.sh":
     count_file = root / "attempts"
@@ -60,6 +64,11 @@ elif name == "run_control_g1.sh":
     os.write(ready_fd, b"ready\n")
 elif name == "run_hmi_g1.sh" and case == "hmi_failure":
     sys.exit(1)
+elif name == "run_pico_g1.sh":
+    with (root / "pico.started").open("a") as started:
+        started.write(" ".join(sys.argv[1:]) + "\n")
+    if case == "pico_failure":
+        sys.exit(1)
 elif name == "hmi_gamepad":
     (root / "gamepad.started").touch()
     sys.exit(24)
@@ -180,6 +189,100 @@ class StartupTest(unittest.TestCase):
         self.wait_for(lambda: (self.root / "gamepad.started").exists())
         time.sleep(0.3)
         self.assertIsNone(self.process.poll(), "Optional client failure must not terminate core processes")
+
+    def install_pico(self):
+        """Install the starter and return the file that a started process writes."""
+        binary = self.root / "output/staging/bin"
+        shutil.copy(PACKAGE / "scripts/start_pico_on_demand.py", binary)
+        (binary / "pico_runtime").symlink_to("/bin/true")
+        fake = binary / "run_pico_g1.sh"
+        fake.write_text(FAKE_RUNTIME, encoding="utf-8")
+        fake.chmod(0o755)
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.1", 0))
+            self.port = probe.getsockname()[1]
+        with self.config.open("a", encoding="utf-8") as config:
+            config.write(f'pico_runtime:\n  action_endpoint: "tcp://127.0.0.1:{self.port}"\n')
+        return self.root / "pico.started"
+
+    def test_pico_started_by_hand_is_not_replaced_during_the_run(self):
+        started = self.install_pico()
+        with socket.socket() as manual:
+            manual.bind(("127.0.0.1", self.port))
+            manual.listen()
+            self.start("teleop")
+            self.wait_for(self.ready)
+            (self.root / "teleop").touch()
+            time.sleep(2)
+        time.sleep(2)
+        self.assertFalse(started.exists())
+        (self.root / "teleop").unlink()
+        time.sleep(1.5)
+        (self.root / "teleop").touch()
+        self.wait_for(started.exists)
+
+    def test_new_run_is_noticed_without_its_pause(self):
+        started = self.install_pico()
+        teleop = self.root / "teleop"
+        with socket.socket() as manual:
+            manual.bind(("127.0.0.1", self.port))
+            manual.listen()
+            teleop.write_text("RUNNING")
+            self.start("teleop")
+            self.wait_for(self.ready)
+            time.sleep(2)
+        self.assertFalse(started.exists())
+        (self.root / "next").write_text("WARMING")
+        (self.root / "next").replace(teleop)
+        self.wait_for(started.exists)
+
+    def test_retry_leaves_the_port_to_a_manual_start(self):
+        started = self.install_pico()
+        (self.root / "teleop").touch()
+        self.start("pico_failure")
+        self.wait_for(started.exists)
+        with socket.socket() as manual:
+            manual.bind(("127.0.0.1", self.port))
+            manual.listen()
+            time.sleep(7)
+        self.assertEqual(started.read_text(), "\n")
+
+    def test_automatic_start_can_be_switched_off(self):
+        started = self.install_pico()
+        (self.root / "teleop").touch()
+        with mock.patch.dict(os.environ, G1_PICO_AUTOSTART="no"):
+            self.start("teleop")
+        self.wait_for(self.ready)
+        time.sleep(2)
+        self.assertFalse(started.exists())
+
+    def test_configuration_without_pico_starts_no_helper(self):
+        result = subprocess.run(  # noqa: S603
+            [str(PACKAGE / "scripts/start_pico_on_demand.py"), "--connection", "unused"],
+            env=dict(os.environ, G1_CONFIG=str(self.config)), capture_output=True, check=False, text=True, timeout=5)
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "", ""))
+
+    def test_selecting_the_teleoperation_starts_pico_once(self):
+        binary = self.root / "output/staging/bin"
+        started = self.install_pico()
+        with mock.patch.dict(os.environ, G1_PICO_ARGS="--listen 192.0.2.1 --peer 192.0.2.2"):
+            self.start("teleop")
+        self.wait_for(self.ready)
+        time.sleep(1.5)
+        self.assertFalse(started.exists())
+        (self.root / "teleop").touch()
+        self.wait_for(started.exists)
+        (self.root / "teleop").unlink()
+        time.sleep(1)
+        (self.root / "teleop").touch()
+        time.sleep(1.5)
+        self.assertEqual(started.read_text(), "--listen 192.0.2.1 --peer 192.0.2.2\n")
+        begin = time.monotonic()
+        self.stop()
+        self.assertLess(time.monotonic() - begin, 3)
+        left = subprocess.run(["/usr/bin/pgrep", "-f", str(binary)],  # noqa: S603
+                              capture_output=True, check=False, text=True)
+        self.assertEqual(left.stdout, "")
 
     def test_runtime_failure_never_retries(self):
         self.start("runtime_failure")

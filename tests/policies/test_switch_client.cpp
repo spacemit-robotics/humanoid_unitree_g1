@@ -48,6 +48,16 @@ void Wait(operator_service::Client &client, double seconds,
     } while (std::chrono::duration<double>(Clock::now() - start).count() < seconds);
     if (done) throw std::runtime_error("simulation condition timed out");
 }
+// The planner that carries out an action of the active policy; empty when a motion file plays.
+std::string ActionPlanner(const operator_service::Client &client, const std::string &action) {
+    const auto active = client.LatestStatus().policy;
+    for (const auto &policy : client.Policies()) {
+        if (policy.name != active) continue;
+        for (const auto &entry : policy.actions)
+            if (entry.key == action) return entry.planner;
+    }
+    return {};
+}
 }  // namespace
 
 int main(int argc, char **argv) {
@@ -167,15 +177,16 @@ int main(int argc, char **argv) {
                 std::cout << "PASS " << target << " -> " << mode << std::endl;
                 continue;
             }
-            if (target == "cancel") {
+            if (target == "cancel" && !client.LatestStatus().planner.Engaged()) {
                 Check(client.CancelInteraction());
                 Wait(client, 8, [](const auto &s) { return s.interaction_phase == "FINISHED"; });
                 std::cout << "PASS cancel -> " << client.LatestStatus().policy << std::endl;
                 continue;
             }
-            if (target == "reference" || target.rfind("action:", 0) == 0) {
-                Check(target == "reference" ? client.StartReference() :
-                    client.StartInteraction(target.substr(7)));
+            const auto action = target.rfind("action:", 0) == 0 ? target.substr(7) : std::string();
+            const auto action_planner = ActionPlanner(client, action);
+            if (target == "reference" || (!action.empty() && action_planner.empty())) {
+                Check(target == "reference" ? client.StartReference() : client.StartInteraction(action));
                 if (target != "reference") {
                     Wait(client, 10, [](const auto &s) {
                         if (s.interaction_phase == "REJECTED") throw std::runtime_error("action was rejected");
@@ -188,11 +199,13 @@ int main(int argc, char **argv) {
                 std::cout << "PASS playback -> " << target << std::endl;
                 continue;
             }
-            if (target.rfind("planner:", 0) == 0) {
-                const auto split = target.find(':', 8);
-                const auto name = target.substr(8, split == std::string::npos ? split : split - 8);
+            if (target.rfind("planner:", 0) == 0 || !action_planner.empty()) {
+                const auto split = action.empty() ? target.find(':', 8) : std::string::npos;
+                const auto name = !action.empty() ? action_planner :
+                    target.substr(8, split == std::string::npos ? split : split - 8);
                 const auto argument = split == std::string::npos ? std::string() : target.substr(split + 1);
-                const auto reply = client.StartPlanner(name, argument);
+                const auto reply = action.empty() ? client.StartPlanner(name, argument) :
+                    client.StartInteraction(action);
                 Check(reply);
                 // The model loads and warms up in the background while the tracker holds standby.
                 Wait(client, 180, [&](const auto &s) {
@@ -202,6 +215,10 @@ int main(int argc, char **argv) {
                         throw std::runtime_error("planner request " + s.request.phase + ": " + s.request.message);
                     if (s.planner.phase == "FAILED") throw std::runtime_error("planner failed: " + s.planner.detail);
                     if (s.planner.name != name || s.planner.phase != "RUNNING") return false;
+                    // An action follows a reference, so this start must have received one.
+                    if (!action.empty())
+                        return s.request.sequence == reply.request.sequence && s.request.phase == "completed" &&
+                            s.planner.plan_count > 0;
                     if (split == std::string::npos) return true;
                     // A goal already satisfied in simulation can return to standby before the first chunk.
                     if (!argument.empty() && s.request.sequence == reply.request.sequence + 1 &&
@@ -220,8 +237,8 @@ int main(int argc, char **argv) {
                 std::cout << "PASS planner running -> " << name << std::endl;
                 continue;
             }
-            if (target == "planner_stop") {
-                Check(client.StopPlanner());
+            if (target == "planner_stop" || target == "cancel") {
+                Check(target == "cancel" ? client.CancelInteraction() : client.StopPlanner());
                 Wait(client, 30, [](const auto &s) {
                     if (s.state != "RL") throw std::runtime_error("planner stop left RL");
                     if (s.planner.phase == "FAILED") throw std::runtime_error("planner failed: " + s.planner.detail);

@@ -122,7 +122,7 @@ def main():
         group = cfg[GROUPS[policy]]
         for key in group["action_names"]:
             entry = group["actions"][key]
-            if "real" not in entry.get("enabled_in", ["real"]):
+            if "planner" in entry or "real" not in entry.get("enabled_in", ["real"]):
                 continue
             if not re.fullmatch(r"[a-zA-Z0-9_-]+", key):
                 parser.error("Invalid action key")

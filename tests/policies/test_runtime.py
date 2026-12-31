@@ -75,14 +75,19 @@ def main(argv=None):
     parser.add_argument("--no-lock-memory", action="store_true",
                         help="Disable thread memory locking in the test copy (hosts with a low RLIMIT_MEMLOCK)")
     machine = Path(__file__).resolve().parents[2]
-    parser.add_argument("--vla-replay", type=Path,
+    brains = parser.add_mutually_exclusive_group()
+    brains.add_argument("--vla-replay", type=Path,
                         help="Start vla_runtime replaying the action chunks of this NPZ file")
+    brains.add_argument("--pico-replay", type=Path,
+                        help="Start pico_runtime replaying the headset recording of this JSONL file")
     parser.add_argument("--vla-replay-latency", type=float, default=400.0,
                         help="Inference time reported for every replayed chunk, in milliseconds")
     parser.add_argument("--policies", nargs="*", default=["stand", "walk_mjlab", "walk_rlgym", "walk_mjlab"])
     args = parser.parse_args(argv)
     if args.vla_replay and not args.vla_replay.is_file():
         parser.error("--vla-replay must name an existing NPZ file")
+    if args.pico_replay and not args.pico_replay.is_file():
+        parser.error("--pico-replay must name an existing JSONL file")
     sdk = machine.parents[2]
     build = sdk / "output/build/g1_policy_tests"
     subprocess.run(["cmake", "-S", str(Path(__file__).parent), "-B", str(build)], check=True)
@@ -94,6 +99,10 @@ def main(argv=None):
     available = config["rl_policy"]["onnx_infer"]["policy_names"]
     if args.initial not in available:
         parser.error("Select a configured initial policy")
+    # Catalog actions that a planner carries out start as slowly as the planner itself.
+    planner_actions = {f"action:{name}" for catalog in config.values()
+                       if isinstance(catalog, dict) and "action_names" in catalog
+                       for name, action in catalog["actions"].items() if "planner" in action}
     extra_time = 0
     for step in args.policies:
         if step.startswith(("velocity:", "stick:", "drive:")):
@@ -109,7 +118,7 @@ def main(argv=None):
             if not 0 <= seconds <= 300:
                 parser.error("Wait must be between 0 and 300 seconds")
             extra_time += seconds
-        elif step.startswith("planner:"):
+        elif step.startswith("planner:") or step in planner_actions:
             extra_time += 183  # Background model load and warm-up, then a settle period.
         elif step == "planner_stop":
             extra_time += 33
@@ -156,13 +165,21 @@ def main(argv=None):
     config_path.write_text(yaml.safe_dump(config, sort_keys=False))
     connection = output / "state/humanoid-operator/g1/connection.json"
     environment = dict(os.environ, SDK_ROOT=str(sdk), G1_CONFIG=str(config_path),
-                       XDG_STATE_HOME=str(output / "state"))
+                       XDG_STATE_HOME=str(output / "state"),
+                       G1_PICO_AUTOSTART="no")  # Only the recording may move the robot.
     print(f"Simulation logs: {output}", flush=True)
     launcher = [str(sdk / "output/staging/bin/run_g1.sh"), "--sim", "--no-tui"]
     if scene_option:
         launcher.append(f"--{args.scene}")
+    brain_command = None
+    if args.vla_replay:
+        brain_command = ["run_vla_g1.sh", "--replay", str(args.vla_replay.resolve()),
+                         "--replay-latency", str(args.vla_replay_latency)]
+    elif args.pico_replay:
+        brain_command = ["run_pico_g1.sh", "--replay", str(args.pico_replay.resolve())]
     brain = None
-    with (output / "launcher.log").open("wb") as log, (output / "vla.log").open("wb") as brain_log:
+    brain_log_name = "pico.log" if args.pico_replay else "vla.log"
+    with (output / "launcher.log").open("wb") as log, (output / brain_log_name).open("wb") as brain_log:
         process = subprocess.Popen(  # noqa: S603
             launcher, env=environment, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
         try:
@@ -171,15 +188,17 @@ def main(argv=None):
                 if process.poll() is not None or time.monotonic() >= deadline:
                     raise RuntimeError("Simulation did not start; inspect launcher.log")
                 time.sleep(0.1)
-            if args.vla_replay:
+            if brain_command:
                 brain = subprocess.Popen(  # noqa: S603
-                    [str(sdk / "output/staging/bin/run_vla_g1.sh"), "--replay", str(args.vla_replay.resolve()),
-                     "--replay-latency", str(args.vla_replay_latency)],
+                    [str(sdk / "output/staging/bin" / brain_command[0]), *brain_command[1:]],
                     env=environment, stdout=brain_log, stderr=subprocess.STDOUT)
             subprocess.run(  # noqa: S603
                 [str(build / "test_switch_client"), str(config_path), str(connection), *args.policies],
                 env=environment, check=True,
                 timeout=60 + (config["hmi"]["request_timeout"] + 10) * len(args.policies) + extra_time)
+            # The process may still run, or have ended with 0 after the last recorded frame.
+            if brain and brain.poll():
+                raise RuntimeError(f"The replay process failed; inspect {brain_log_name}")
         finally:
             if brain and brain.poll() is None:
                 brain.send_signal(signal.SIGINT)

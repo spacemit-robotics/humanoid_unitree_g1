@@ -57,6 +57,7 @@ python3 -B application/native/humanoid_unitree_g1/tests/policies/test_runtime.py
 
 `action:<ID>` 触发模式内动作；`idle` 检查进入模式后不自动播放；`finished` 等待
 动作结束并检查仍在原模式；`cancel` 取消动作；`wait:<秒数>` 保持运行。
+动作由规划器执行时（例如 `pico_teleop`），`action:<ID>` 等到规划器开始运行，`cancel` 等到它停止。
 Dance 1/Packed 各约 131 秒，Jumps 1 约 244 秒，完整播放回归需要等待相应时长。
 
 对 SuperMimic，重点检查待命、完整播放、中途取消和切换模式后能否站稳。
@@ -113,6 +114,17 @@ python3 -B application/native/humanoid_unitree_g1/tests/policies/test_mobile_man
 回放文件里的动作段用完后大脑进程退出，规划器随后因等不到新的一段进入失败状态并回到待命，
 所以 `planner_stop` 要排在动作段用完之前。厨房场景的任务判定记录在 driver 日志的
 `sim_scene_task.csv`，手指的位置和目标记录在 control 日志的 `control_aux_joint.csv`。
+
+用录制的人体姿态走通 `pico_runtime` → 规划器 → SONIC，从交互动作“遥操”启动：
+
+```bash
+python3 -B application/native/humanoid_unitree_g1/tests/policies/test_runtime.py --initial sonic --no-lock-memory --pico-replay recording.jsonl --policies idle action:pico_teleop wait:20 cancel idle
+```
+
+`--pico-replay <文件>` 在仿真启动后运行 `run_pico_g1.sh --replay`，录制由 `run_pico_g1.sh --trace` 生成，
+日志在输出目录的 `pico.log`。它不能与 `--vla-replay` 同时使用，`cancel` 要排在录制播完之前。在 PC 上用 `G1_CONFIG` 指定
+使用 FP32 解码器的配置，见 [PICO 全身遥操说明](../../docs/pico_teleop.md#在一台-pc-上运行)。
+两种回放的进程报错退出时测试失败，即使策略序列没有用到它。
 
 机器同时有其他重负载时，SONIC v1.1 的推理可能超过 `rl_safety.inference_deadline_s`（20 ms），
 连续超时后报 `policy/command_timeout` 并进入 SAFETY。遇到这类失败先看

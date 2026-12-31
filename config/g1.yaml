@@ -213,6 +213,7 @@ audio_prompts:
     policy.sonic: sonic_mode.wav
     planner.sonic_planner: sonic_planner_mode.wav
     planner.bfm_stick: bfm_stick.wav
+    planner.pico_teleop: pico_teleop.wav
     policy.supermimic_mode: supermimic_mode.wav
     policy.hiking: hiking_mode.wav
     policy.bfm_zero: bfm_zero_mode.wav
@@ -538,6 +539,23 @@ motion_planners:
         - {group: 抽屉柜, key: open_drawer, sim_goal: 1, display_name: 拉开抽屉, aliases: [打开抽屉, 开抽屉, 把抽屉拉开], instruction: "Open the dresser drawer closest to the desk."}
         - {group: 抽屉柜, key: close_drawer, sim_goal: 2, display_name: 关抽屉, aliases: [关上抽屉, 关闭抽屉, 把抽屉关上], instruction: "Close the dresser drawer closest to the desk."}
 
+  # 戴 PICO 的操作员带动机器人全身。pico_runtime 进程把人体姿态窗口发给本规划器，由 SONIC 运控跟踪。
+  # 操作员站直半秒后开始跟踪；身体数据中断后，规划器在约 0.2 秒内退出并回到待命。
+  # SONIC 的交互动作“遥操”（sonic_actions.pico_teleop）启动的就是它。
+  pico_teleop:
+    display_name: PICO 全身遥操
+    type: brain
+    reference_type: smpl_window/v1
+    category: realtime
+    enabled_in: [sim, real]
+    instruction: follow                       # brain 规划器启动时必填；pico_runtime 不使用内容
+    # pico_runtime 与控制进程在同一台设备，两路都只监听本机。
+    # 跨机时，绑定的地址改成 tcp://*:端口，连接的地址改成对端 IP。
+    state_endpoint: "tcp://127.0.0.1:5585"    # 机器人状态（绑定）
+    action_endpoint: "tcp://127.0.0.1:5586"   # pico_runtime 的窗口地址（连接）
+    first_chunk_timeout: 60                   # 留给操作员连接头显并站好
+    hold_timeout: 0.1
+
 # ============================================================
 # 大脑进程 vla_runtime（GR00T N1.7 + SONIC v1.1 隐变量接口）
 # ============================================================
@@ -577,6 +595,21 @@ vla_runtime:
     auxiliary:
       - {field: left_hand_joints, joints: [0, 1, 2, 3, 4, 5, 6]}
       - {field: right_hand_joints, joints: [7, 8, 9, 10, 11, 12, 13]}
+
+# ============================================================
+# PICO 全身遥操进程 pico_runtime
+# ============================================================
+# 用 run_pico_g1.sh 启动。它给 pico_runtime 单独生成一份配置，其中 brain_runtime 换成
+# {source: pico, planner: pico_teleop}；本文件的 brain_runtime 仍留给 vla_runtime。
+pico_runtime:
+  reference_type: smpl_window/v1
+  state_endpoint: "tcp://127.0.0.1:5585"   # pico_teleop 规划器的状态地址（连接）
+  action_endpoint: "tcp://127.0.0.1:5586"  # 窗口发布地址（绑定）
+  request_gap: 0                           # 每份机器人状态都回一个窗口
+  state_timeout: 1.0
+  stride_gain: {back: 0.3, side: 0.5}      # 后退和侧移时把步幅放大 30% 和 50%；0 为原样跟随
+  # sdk_library: /path/to/libPXREARobotSDK.so   # XRoboToolkit 的客户端库，也可用 --sdk 指定
+  # device: 头显序列号                          # 连着多台头显时才需要
 
 # ============================================================
 # RL Policy 模块参数
@@ -632,7 +665,7 @@ bfm_zero_actions:
 sonic_actions:
   default_action: standing
   transition_duration: 0.5
-  action_names: [standing, slow_walk, walk, macarena,
+  action_names: [standing, pico_teleop, slow_walk, walk, macarena,
                  handshake, wave_high, wave_chest, blow_kiss, clap_short, greeting_sequence,
                  rhythm_1, rhythm_2, rhythm_3, rhythm_4,
                  twist, warm_up, street, charleston_2, tai_chi, gangnam_style,
@@ -643,6 +676,8 @@ sonic_actions:
       file: policy/sonic/references/standing
       motion_fps: 50
       loop: false
+    # 没有动作文件，由 motion_planners.pico_teleop 执行；只在接受该规划器的 SONIC 策略中出现。
+    pico_teleop: {display_name: 遥操, planner: pico_teleop, enabled_in: [sim, real]}
     slow_walk:
       display_name: 慢走
       file: policy/sonic/references/slow_walk
@@ -1573,7 +1608,7 @@ rl_policy:
             latent_dim: 64
             runtime: *g1_cpu_runtime
           catalog: sonic_actions
-          planners: [sonic_planner, bfm_stick]
+          planners: [sonic_planner, bfm_stick, pico_teleop]
           reference_file: "policy/sonic/references/standing"
           motion_fps: 50
           future_frames: 10

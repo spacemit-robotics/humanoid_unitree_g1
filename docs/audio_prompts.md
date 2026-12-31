@@ -22,6 +22,7 @@
 | 进入或切换到 SONIC 运控 | Sonic 运控 |
 | SONIC 规划行走规划器进入运行、开始接收速度 | Sonic 规划行走 |
 | SONIC、SuperMimic 或 BFM-Zero 的通用步态摇杆进入运行 | 规划行走 |
+| PICO 全身遥操规划器进入运行、开始跟随操作员 | 全身遥操 |
 | 进入或切换到 SuperMimic 运控 | Super Mimic 运控 |
 | 进入或切换到 Hiking 运控 | 感知运控 |
 | 进入或切换到 BFM-Zero 运控 | BFM Zero 运控 |
